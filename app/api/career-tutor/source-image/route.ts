@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    requireSession(getDb(), request);
+    await requireSession(getDb(), request);
     const image = await sourcePreviewImage(
       new URL(request.url).searchParams.get("id") ?? "",
     );

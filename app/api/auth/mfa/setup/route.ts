@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const session = requireSession(getDb(), request);
+    const session = await requireSession(getDb(), request);
     verifyCsrf(request, session);
     if (session.mfaEnabled)
       return jsonResponse(

@@ -20,9 +20,9 @@ export async function POST(
   const db = getDb();
   const { id } = await context.params;
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
-    const upload = db
+    const upload = await db
       .select()
       .from(cvUploads)
       .where(and(eq(cvUploads.id, id), eq(cvUploads.userId, session.userId)))
@@ -30,7 +30,7 @@ export async function POST(
     if (!upload) return forbidden();
     const token = randomToken();
     const expiresAt = new Date(Date.now() + 60_000);
-    db.insert(downloadGrants)
+    await db.insert(downloadGrants)
       .values({
         tokenHash: keyedHash(token),
         userId: session.userId,
@@ -39,7 +39,7 @@ export async function POST(
         expiresAt,
       })
       .run();
-    audit(db, request, "cv.download_granted", session.userId, { cvId: id });
+    await audit(db, request, "cv.download_granted", session.userId, { cvId: id });
     const response = jsonResponse({
       url: `/api/cv/${encodeURIComponent(id)}/download`,
       expiresAt: expiresAt.toISOString(),

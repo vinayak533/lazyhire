@@ -18,7 +18,7 @@ export async function POST(request: Request) {
       Buffer.from(await readLimitedBody(request, 20_000)).toString("utf8"),
     ) as { email?: unknown };
     const email = typeof body.email === "string" ? body.email : "";
-    const result = createEmailVerificationForEmail(getDb(), request, email);
+    const result = await createEmailVerificationForEmail(getDb(), request, email);
     let devVerificationUrl: string | undefined;
     if (result.status === "sent") {
       const verificationUrl = buildVerificationUrl(request, result.token);

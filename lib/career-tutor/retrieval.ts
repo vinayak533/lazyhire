@@ -1,6 +1,7 @@
 import "server-only";
 import { embed, cosine, embeddingModel } from "./embeddings";
 import { publishedEntries } from "./knowledge";
+import { queryAll } from "@/lib/db/raw";
 import type { TutorDb } from "./store";
 import type { KnowledgeEntry } from "./types";
 
@@ -52,13 +53,13 @@ export interface Match {entry: KnowledgeEntry; confidence: number; semantic: num
 export interface Retrieval {matches: Match[]; accepted: Match | null; mode: "hybrid" | "lexical";}
 
 export async function retrieve(db: TutorDb, question: string, embedder: typeof embed = embed): Promise<Retrieval> {
-  const documents = publishedEntries(db);
+  const documents = await publishedEntries(db);
   if (!documents.length) return {matches: [], accepted: null, mode: "lexical"};
   const normalized = normalize(question);
   const queryTokens = tokens(question);
   const questionIntent = intent(question);
-  const lexical = queryTokens.length ? db.$client.prepare("SELECT id, bm25(career_tutor_fts, 0, 8, 6, 3, 1) AS rank FROM career_tutor_fts WHERE career_tutor_fts MATCH ? ORDER BY rank LIMIT 30")
-    .all(queryTokens.map(word => `"${word.replace(/"/g, '""')}"`).join(" OR ")) as Array<{id: string; rank: number}> : [];
+  const lexical = queryTokens.length ? await queryAll<{id: string; rank: number}>(db, "SELECT id, bm25(career_tutor_fts, 0, 8, 6, 3, 1) AS rank FROM career_tutor_fts WHERE career_tutor_fts MATCH ? ORDER BY rank LIMIT 30",
+    queryTokens.map(word => `"${word.replace(/"/g, '""')}"`).join(" OR ")) : [];
   let vector: number[] | null = null;
   if (documents.some(doc => doc.vector && doc.model === embeddingModel)) {
     try { vector = await embedder(question); } catch { /* Conservative lexical fallback; no silent pseudo-embeddings. */ }

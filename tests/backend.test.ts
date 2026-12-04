@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "../lib/db/connection";
 import { applicationDrafts, cvUploads, jobsCache } from "../lib/db/schema";
 import { generateApplicationDraft } from "../lib/applications/drafts";
@@ -81,7 +81,7 @@ const job = createJob("technopark", {
   sourceUrl: "https://example.com/job/1",
 });
 
-test("search terms and their aliases match whole words, not fragments", () => {
+test("search terms and their aliases match whole words, not fragments", async () => {
   // "ui" inside "building" and "engineering" as a company type let an
   // architect posting rank first for a frontend engineer search.
   assert.equal(matchesSearchTerms("Architect Job Opening in Ernakulam drawing up building plans Company type: Engineering", "frontend engineer"), false);
@@ -93,14 +93,14 @@ test("search terms and their aliases match whole words, not fragments", () => {
   assert.equal(matchesSearchTerms("Managed projects for clients", "javascript"), false);
   assert.equal(matchesSearchTerms("Node.js backend services", "node"), true);
 });
-test("locations accept aliases and separate Kerala cities", () => {
+test("locations accept aliases and separate Kerala cities", async () => {
   assert.equal(normalizeLocation(" All Kerala "), "kerala");
   assert.equal(normalizeLocation("cochin"), "kochi");
   assert.equal(normalizeLocation("Mars"), null);
   assert.ok(matchesLocation("Kakkanad", "kochi"));
   assert.ok(!matchesLocation("Bengaluru, India", "kerala"));
 });
-test("normalizers preserve missing dates, reject unsafe links and filter geography", () => {
+test("normalizers preserve missing dates, reject unsafe links and filter geography", async () => {
   assert.equal(safeUrl("javascript:alert(1)"), null);
   assert.equal(parseDate("31-02-2026").date, null);
   assert.equal(parseDate("06-09-2026").date, "2026-09-05T18:30:00.000Z");
@@ -144,7 +144,7 @@ test("normalizers preserve missing dates, reject unsafe links and filter geograp
   assert.equal(emailOnly.applyUrl, null);
   assert.equal(emailOnly.applicationEmail, "hr@example.com");
 });
-test("the Indeed fallback maps Google Jobs postings and rejects search pages", () => {
+test("the Indeed fallback maps Google Jobs postings and rejects search pages", async () => {
   const now = Date.parse("2026-09-12T00:00:00Z");
   const result = parseSerpApiJobs(
     {
@@ -206,7 +206,7 @@ test("the Indeed fallback maps Google Jobs postings and rejects search pages", (
   );
   assert.throws(() => parseSerpApiJobs({ jobs_results: "nope" }, { query: "x", location: "kerala" }));
 });
-test("fuzzy merge combines attribution and retains separate seniority and cities", () => {
+test("fuzzy merge combines attribution and retains separate seniority and cities", async () => {
   const duplicate = createJob("infopark", {
     ...job,
     title: "Sr. React.js Developer",
@@ -253,7 +253,7 @@ test("fuzzy merge combines attribution and retains separate seniority and cities
     null,
   );
 });
-test("Infopark excludes expired jobs and extracts only job-specific contacts", () => {
+test("Infopark excludes expired jobs and extracts only job-specific contacts", async () => {
   const html =
     '<table><tbody><tr><td>01-09-2026</td><td>React Developer</td><td>Example</td><td>30 Sep 2026</td><td><a href="https://infopark.in/company-jobs/details/1/2">Details</a></td></tr></tbody></table>';
   const rows = parseInfoparkListings(html, Date.parse("2026-09-06"));
@@ -271,7 +271,7 @@ test("Infopark excludes expired jobs and extracts only job-specific contacts", (
   );
   assert.equal(noContact.job.applicationEmail, null);
 });
-test("UL CyberPark extracts details, email, skills and deadline", () => {
+test("UL CyberPark extracts details, email, skills and deadline", async () => {
   const { rows } = parseUlCyberparkListings(
     '<table class="table-job"><tr><td><a>React Developer</a><span>closing date: 30-09-2026</span></td><td>Example Labs</td><td><a href="https://www.ulcyberpark.com/jobs/job_vacancy?job_id=7">View Details</a></td></tr></table>',
     Date.parse("2026-09-06"),
@@ -289,7 +289,7 @@ test("UL CyberPark extracts details, email, skills and deadline", () => {
   assert.equal(parsed.closingDate, "2026-09-29T18:30:00.000Z");
   assert.deepEqual(parsed.skills.slice(0, 3), ["React", "TypeScript", "SQL"]);
 });
-test("Evanios extracts apply URL, salary, experience and posted date", () => {
+test("Evanios extracts apply URL, salary, experience and posted date", async () => {
   const rows = parseEvaniosListings(
     '<div class="job-item job-card"><a class="job-card__title" href="https://www.evaniosjobs.com/job-details/1/react-developer-job-in-kozhikode">React Developer Job in Kozhikode</a><div class="job-card__title-loc">Kozhikode, Kerala</div><span class="job-card__badge">Full Time</span><div class="job-card__tbl"><span class="job-dt-label">Comp. Type</span><span class="job-dt-text">Software Company</span></div><a href="https://www.evaniosjobs.com/job-apply/1/react-developer-job-in-kozhikode">APPLY NOW</a></div>',
   );
@@ -416,8 +416,8 @@ test("results use each source's published date: newest first, expired and stale 
 });
 
 test("search caches results, refreshes expiry and recovers corrupt JSON", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   let clock = Date.parse("2026-09-06T12:00:00Z"),
     calls = 0;
   const source: SourceAdapter = async () => {
@@ -437,7 +437,7 @@ test("search caches results, refreshes expiry and recovers corrupt JSON", async 
     clock += CACHE_TTL_MS;
     assert.equal((await searchJobs(params, options)).cache.hit, false);
     assert.equal(calls, 6);
-    db.update(jobsCache).set({ resultsJson: "corrupt" }).run();
+    await db.update(jobsCache).set({ resultsJson: "corrupt" }).run();
     assert.equal((await searchJobs(params, options)).cache.hit, false);
     assert.equal(calls, 9);
   } finally {
@@ -445,8 +445,8 @@ test("search caches results, refreshes expiry and recovers corrupt JSON", async 
   }
 });
 test("empty direct source results can recover through verified search discovery", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const beforeKey = process.env.SERPAPI_KEY;
   const beforeFetch = globalThis.fetch;
   process.env.SERPAPI_KEY = "test-only";
@@ -492,13 +492,13 @@ test("empty direct source results can recover through verified search discovery"
     sqlite.close();
   }
 });
-test("career brief and application pipeline persist in SQLite", () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+test("career brief and application pipeline persist in SQLite", async () => {
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const userId = "user-a";
   try {
-    assert.equal(loadCareerBrief(db, userId), null);
-    const brief = saveCareerBrief(db, userId, {
+    assert.equal(await loadCareerBrief(db, userId), null);
+    const brief = await saveCareerBrief(db, userId, {
       role: "React Developer",
       skills: ["React", "TypeScript", "React"],
       experienceLevel: "mid",
@@ -510,22 +510,22 @@ test("career brief and application pipeline persist in SQLite", () => {
       cvUploadId: null,
     });
     assert.deepEqual(brief.skills, ["React", "TypeScript"]);
-    assert.equal(loadCareerBrief(db, userId)?.role, "React Developer");
-    assert.throws(() => saveCareerBrief(db, userId, { role: "" }));
+    assert.equal((await loadCareerBrief(db, userId))?.role, "React Developer");
+    await assert.rejects(async () => await saveCareerBrief(db, userId, { role: "" }));
 
-    const saved = upsertApplication(db, userId, { job, status: "saved" });
+    const saved = await upsertApplication(db, userId, { job, status: "saved" });
     assert.equal(saved.status, "saved");
-    assert.equal(listApplications(db, userId, "saved").length, 1);
-    const applied = upsertApplication(db, userId, {
+    assert.equal((await listApplications(db, userId, "saved")).length, 1);
+    const applied = await upsertApplication(db, userId, {
       job,
       status: "applied",
       notes: "Sent tailored cover letter.",
     });
     assert.equal(applied.notes, "Sent tailored cover letter.");
     assert.ok(applied.appliedAt);
-    assert.equal(listApplications(db, userId, "saved").length, 0);
+    assert.equal((await listApplications(db, userId, "saved")).length, 0);
     assert.equal(
-      listApplications(db, userId, "applied")[0].jobSnapshot.title,
+      (await listApplications(db, userId, "applied"))[0].jobSnapshot.title,
       job.title,
     );
   } finally {
@@ -534,8 +534,8 @@ test("career brief and application pipeline persist in SQLite", () => {
 });
 
 test("application draft generation uses the latest readable CV and stores encrypted content", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const previousDeepSeek = process.env.DEEPSEEK_API_KEY;
   const previousGroq = process.env.GROQ_API_KEY;
   const previousOpenRouter = process.env.OPENROUTER_API_KEY;
@@ -568,7 +568,7 @@ test("application draft generation uses the latest readable CV and stores encryp
     sourceUrl: "https://example.com/draft-job",
   });
   try {
-    db.insert(cvUploads)
+    await db.insert(cvUploads)
       .values({
         id: result.id,
         userId,
@@ -581,7 +581,7 @@ test("application draft generation uses the latest readable CV and stores encryp
         createdAt: new Date("2026-09-15T00:00:00.000Z"),
       })
       .run();
-    const cv = loadLatestReadableCv(db, userId);
+    const cv = await loadLatestReadableCv(db, userId);
     assert.ok(cv);
     const draft = await generateApplicationDraft({
       db,
@@ -604,7 +604,7 @@ test("application draft generation uses the latest readable CV and stores encryp
     assert.equal(cached.id, draft.id);
     assert.equal(cached.cached, true);
 
-    const raw = db.select().from(applicationDrafts).all();
+    const raw = await db.select().from(applicationDrafts).all();
     assert.equal(raw.length, 1);
     assert.ok(!raw[0].subjectCiphertext.includes("Frontend"));
     assert.ok(!raw[0].bodyCiphertext.includes("Draft Studio"));
@@ -619,11 +619,11 @@ test("application draft generation uses the latest readable CV and stores encryp
     sqlite.close();
   }
 });
-test("Career OS returns zeroed setup state until CV and target role exist", () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+test("Career OS returns zeroed setup state until CV and target role exist", async () => {
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   try {
-    const snapshot = buildCareerOsSnapshot(db, "new-user");
+    const snapshot = await buildCareerOsSnapshot(db, "new-user");
     assert.equal(snapshot.profileStatus.readyForPersonalization, false);
     assert.equal(snapshot.readiness.score, 0);
     assert.equal(snapshot.metrics.find((item) => item.label === "Readiness")?.value, "0%");
@@ -635,7 +635,7 @@ test("Career OS returns zeroed setup state until CV and target role exist", () =
     sqlite.close();
   }
 });
-test("career ranking favors best fit, direct apply, growth stretch and warnings", () => {
+test("career ranking favors best fit, direct apply, growth stretch and warnings", async () => {
   const brief: CareerBrief = {
     role: "React Developer",
     skills: ["react", "typescript"],
@@ -678,7 +678,7 @@ test("career ranking favors best fit, direct apply, growth stretch and warnings"
   const growth: CareerBrief = { ...brief, rankingGoal: "growth-stretch" };
   assert.ok(rankJobs([stretch, directFit], growth)[0].rankScore > 0);
 });
-test("career ranking penalizes seniority and city mismatches", () => {
+test("career ranking penalizes seniority and city mismatches", async () => {
   const entryBrief: CareerBrief = {
     role: "React Developer",
     skills: ["react", "typescript", "rest api"],
@@ -734,8 +734,8 @@ test("career ranking penalizes seniority and city mismatches", () => {
   );
 });
 test("partial success and complete failures return diagnostics without caching", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const fail: SourceAdapter = async () => {
     throw new SourceError("AUTH_ERROR", "Unavailable");
   };
@@ -753,7 +753,7 @@ test("partial success and complete failures return diagnostics without caching",
     assert.equal(result.jobs.length, 1);
     assert.ok(result.partial);
     assert.equal(result.sources[2].code, "TIMEOUT");
-    db.delete(jobsCache).run();
+    await db.delete(jobsCache).run();
     const empty = await searchJobs(params, {
       db,
       adapters: { technopark: fail, indeed: fail, infopark: fail },
@@ -766,7 +766,7 @@ test("partial success and complete failures return diagnostics without caching",
       empty.sources.every((source) => source.status === "unavailable"),
       true,
     );
-    assert.equal(db.select().from(jobsCache).all().length, 0);
+    assert.equal((await db.select().from(jobsCache).all()).length, 0);
   } finally {
     sqlite.close();
   }
@@ -822,7 +822,7 @@ test("PDF extraction handles readable documents and empty/image-only content", a
   assert.ok(empty.imageOnly);
   assert.equal(scoreCv(empty).score, 0);
 });
-test("circuit opens at three failures, waits 60s and admits one recovery probe", () => {
+test("circuit opens at three failures, waits 60s and admits one recovery probe", async () => {
   let time = 1000;
   const breaker = new CircuitBreaker(() => time);
   for (let i = 0; i < 3; i++) {
@@ -925,7 +925,7 @@ test("DeepSeek V4 Flash is preferred and receives compatible JSON mode", async (
   }
 });
 
-test("tailoring guardrails reject fabricated numbers, undocumented requirements and invented originals", () => {
+test("tailoring guardrails reject fabricated numbers, undocumented requirements and invented originals", async () => {
   const draft = (
     overrides: Partial<TailoredCv> = {},
   ): TailoredCv => ({
@@ -1037,7 +1037,7 @@ test("tailoring guardrails reject fabricated numbers, undocumented requirements 
   assert.equal(kept[0].section, "Education");
 });
 
-test("provider schemas drop bounds and generated payloads are clamped back into them", () => {
+test("provider schemas drop bounds and generated payloads are clamped back into them", async () => {
   const relaxed = JSON.stringify(providerJsonSchema(tailoredCvSchema));
   for (const bound of ["maxItems", "minLength", "maxLength", "maximum"])
     assert.equal(relaxed.includes(bound), false, `${bound} reached the provider`);

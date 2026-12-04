@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const db = getDb();
   let session;
   try {
-    session = requireSession(db, request);
+    session = await requireSession(db, request);
   } catch {
     return authError();
   }
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     );
   }
   return jsonResponse(
-    { applications: listApplications(db, session.userId, status as never) },
+    { applications: await listApplications(db, session.userId, status as never) },
   );
 }
 
@@ -43,13 +43,13 @@ export async function PATCH(request: Request) {
   const db = getDb();
   let session;
   try {
-    session = requireSession(db, request);
+    session = await requireSession(db, request);
     verifyCsrf(request, session);
     const body = JSON.parse(
       Buffer.from(await readLimitedBody(request, 250_000)).toString("utf8"),
     );
-    const application = upsertApplication(db, session.userId, body);
-    audit(db, request, "application.updated", session.userId, {
+    const application = await upsertApplication(db, session.userId, body);
+    await audit(db, request, "application.updated", session.userId, {
       jobId: application.jobId,
       status: application.status,
     });

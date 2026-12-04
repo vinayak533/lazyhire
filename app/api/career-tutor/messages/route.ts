@@ -14,26 +14,26 @@ const inputSchema = z.object({question: z.string().trim().min(2).max(2000), conv
 export async function POST(request: Request) {
   const db = getDb(); let lock: {userId: string; id: string} | undefined; const started = Date.now();
   try {
-    const session = requireSession(db, request); verifyCsrf(request, session);
+    const session = await requireSession(db, request); verifyCsrf(request, session);
     const input = inputSchema.parse(await tutorBody(request));
-    conversation(db, session, input.conversationId);
-    const existing = existingTurn(db, session.userId, input.conversationId, input.requestId);
+    await conversation(db, session, input.conversationId);
+    const existing = await existingTurn(db, session.userId, input.conversationId, input.requestId);
     if (existing) {
       if (existing.question !== input.question) throw new TutorError(409, "This request identifier has already been used.");
       return jsonResponse({turn: existing});
     }
-    checkRateLimit(db, keyedHash(`career-tutor:${session.userId}`), 15, 60_000);
-    acquireConversation(db, session, input.conversationId); lock = {userId: session.userId, id: input.conversationId};
-    const preferences = getPreferences(db, session.userId);
-    const turns = history(db, session, input.conversationId);
+    await checkRateLimit(db, keyedHash(`career-tutor:${session.userId}`), 15, 60_000);
+    await acquireConversation(db, session, input.conversationId); lock = {userId: session.userId, id: input.conversationId};
+    const preferences = await getPreferences(db, session.userId);
+    const turns = await history(db, session, input.conversationId);
     if (turns.length >= 50) throw new TutorError(409, "This conversation is full. Start a new chat to continue.");
     const answer = await answerQuestion(db, session.userId, input.question, preferences, turns, request.signal);
     // Reviewed entries and model output are shown in the same plain house style.
     answer.text = plainText(answer.text);
-    const currentSession = requireSession(db, request);
-    const currentPreferences = getPreferences(db, session.userId);
+    const currentSession = await requireSession(db, request);
+    const currentPreferences = await getPreferences(db, session.userId);
     if (currentSession.tokenHash !== session.tokenHash || (preferences.useProfile && !currentPreferences.useProfile) || (preferences.allowAi && !currentPreferences.allowAi)) throw new TutorError(409, "Your privacy settings changed. Please send the question again.");
-    return jsonResponse({turn: saveTurn(db, session, input.conversationId, input.requestId, input.question, answer, Date.now() - started)});
+    return jsonResponse({turn: await saveTurn(db, session, input.conversationId, input.requestId, input.question, answer, Date.now() - started)});
   } catch (error) { return tutorError(error); }
-  finally { if (lock) releaseConversation(db, lock.userId, lock.id); }
+  finally { if (lock) await releaseConversation(db, lock.userId, lock.id); }
 }

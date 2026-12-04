@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "../lib/db/connection";
 import { canonicalUrl, classifyApplyLink, hostMatchesCompany } from "../lib/jobs/apply-links";
 import { authority, mergeJobs } from "../lib/jobs/merge";
@@ -18,7 +18,7 @@ import type { CareerBrief } from "../lib/career/types";
 const params = { query: "python developer", location: "kochi" as const };
 const now = Date.parse("2026-09-12T09:00:00Z");
 
-test("apply-link classifier protects the Apply button from navigation, portals, stores and search pages", () => {
+test("apply-link classifier protects the Apply button from navigation, portals, stores and search pages", async () => {
   const rejected = [
     "https://kerala.gov.in/",
     "https://www.keralait.org/",
@@ -68,7 +68,7 @@ test("apply-link classifier protects the Apply button from navigation, portals, 
   assert.equal(canonicalUrl("HTTP://WWW.Acme.example/jobs/1/?utm_source=x&ref=y#top"), "https://acme.example/jobs/1");
 });
 
-test("sanitizeJobLinks downgrades a homepage Apply to Company website and drops footer links", () => {
+test("sanitizeJobLinks downgrades a homepage Apply to Company website and drops footer links", async () => {
   const job = createJob("technopark", {
     title: "Python Developer",
     company: "Acme",
@@ -98,7 +98,7 @@ test("sanitizeJobLinks downgrades a homepage Apply to Company website and drops 
   assert.deepEqual(sanitizeJobLinks(clean), clean);
 });
 
-test("a Technopark detail page never turns site chrome into an Apply link (regression)", () => {
+test("a Technopark detail page never turns site chrome into an Apply link (regression)", async () => {
   const html = `<html><body>
     <header><a href="https://kerala.gov.in/">Government of Kerala</a><a href="https://apps.apple.com/in/app/x/id1">App Store</a></header>
     <h1>Python Developer</h1>
@@ -114,7 +114,7 @@ test("a Technopark detail page never turns site chrome into an Apply link (regre
   assert.equal(clean.applicationEmail, "hr@acmesoft.example");
 });
 
-test("discovered web results are validated: category pages, off-location, stale and linkless rows are rejected", () => {
+test("discovered web results are validated: category pages, off-location, stale and linkless rows are rejected", async () => {
   for (const title of ["120 Python Developer Jobs in Kochi", "Python jobs in Kerala", "Careers | Acme", "Python Developer salary in Kochi", "Software Engineer Jobs | Indeed"])
     assert.equal(isCategoryTitle(title), true, title);
   for (const title of ["Python Developer", "Senior Backend Engineer (Python/Django)", "Walk-in: Python Developer - Kochi"])
@@ -202,7 +202,7 @@ const googleRows = {
   ],
 };
 
-test("web discovery maps Google Jobs rows to validated jobs and labels the destination honestly", () => {
+test("web discovery maps Google Jobs rows to validated jobs and labels the destination honestly", async () => {
   const rows = parseGoogleJobsResponse(googleRows);
   const discovered = rows.map((row) => discoveredJobFromRow(row, params, now));
   const kept = discovered.filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -256,8 +256,8 @@ test("Indeed's fallback and web discovery share one Google Jobs lookup per searc
 });
 
 test("web discovery only runs when direct sources ran thin, and a slow Indeed never blocks the rest", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const direct = (count: number): SourceAdapter => async () => ({
     jobs: Array.from({ length: count }, (_, index) =>
       createJob("technopark", {
@@ -306,7 +306,7 @@ test("web discovery only runs when direct sources ran thin, and a slow Indeed ne
   }
 });
 
-test("ranking prefers fresh, relevant, well-sourced openings and labels dates honestly", () => {
+test("ranking prefers fresh, relevant, well-sourced openings and labels dates honestly", async () => {
   const brief: CareerBrief = { role: "python developer", skills: ["Python"], experienceLevel: "mid", cities: ["kochi"], workMode: "any", salaryPreference: "", sources: ["technopark", "web"], rankingGoal: "best-fit", cvUploadId: null };
   const make = (patch: Partial<NormalizedJob> & { title: string }) =>
     createJob("web", {
@@ -334,12 +334,12 @@ test("ranking prefers fresh, relevant, well-sourced openings and labels dates ho
   assert.equal(postedLabel(undated, now), "Date not verified");
 });
 
-test("a source error message never carries provider URLs or keys", () => {
+test("a source error message never carries provider URLs or keys", async () => {
   const error = new SourceError("UPSTREAM_BLOCKED", "Web job discovery is not configured on this server.");
   assert.doesNotMatch(error.message, /serpapi|api_key|key=/i);
 });
 
-test("unknown hosts count as the employer only when the domain carries the company name", () => {
+test("unknown hosts count as the employer only when the domain carries the company name", async () => {
   assert.equal(hostMatchesCompany("cubet.com", "Cubet Techno Labs"), true);
   assert.equal(hostMatchesCompany("careers.experionglobal.com", "Experion Technologies"), true);
   assert.equal(hostMatchesCompany("www.jobaaj.com", "Experion Technologies"), false);
@@ -376,8 +376,8 @@ test("a caller that gives up early does not kill the shared Google Jobs lookup",
 });
 
 test("direct sources keep their full default budgets (regression: array index was passed as the timeout)", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const delayed = (ms: number): SourceAdapter => () => new Promise((resolve) => setTimeout(() => resolve({ jobs: [createJob("technopark", { title: "Python Developer", company: `Slow Co ${ms}`, location: "Kochi, Kerala", sourceUrl: `https://technopark.in/job-details/${ms}` })], hasMore: false }), ms));
   try {
     const result = await searchJobs(params, {

@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { auditLogs } from "@/lib/db/schema";
 import { clientFingerprint } from "./http";
 
-type Database = ReturnType<typeof openDatabase>["db"];
-
-export function audit(
+export async function audit(
   db: Database,
   request: Request,
   action: string,
@@ -13,7 +11,7 @@ export function audit(
   metadata: Record<string, string | number | boolean | null> = {},
 ) {
   const { ipHash } = clientFingerprint(request);
-  db.insert(auditLogs)
+  await db.insert(auditLogs)
     .values({
       id: randomUUID(),
       userId,

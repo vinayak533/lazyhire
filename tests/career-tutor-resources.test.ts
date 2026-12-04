@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "../lib/db/connection";
 import { saveCareerBrief } from "../lib/career/store";
 import { seedEntries, expansionRows, sources } from "../knowledge/career/seed";
@@ -11,11 +11,11 @@ import { answerQuestion } from "../lib/career-tutor/service";
 import { youtubeResource, youtubeResources } from "../lib/career-tutor/evidence";
 import { groupResources, resourceKinds, type TutorTurn } from "../lib/career-tutor/types";
 
-function setup() {
-  const {db, sqlite} = openDatabase(":memory:");
-  migrate(db, {migrationsFolder: "./drizzle"});
-  importKnowledge(db, seedEntries);
-  return {db, sqlite};
+async function setup() {
+  const {db, client: sqlite} = openDatabase(":memory:");
+  await migrate(db, {migrationsFolder: "./drizzle"});
+  await importKnowledge(db, seedEntries);
+  return {db, client: sqlite};
 }
 /** No provider keys and no network: every answer must come from the corpus or the registry. */
 function offline<T>(work: () => Promise<T>) {
@@ -28,7 +28,7 @@ function offline<T>(work: () => Promise<T>) {
 }
 const turn = (question: string, text: string, entryIds: string[]): TutorTurn => ({id: crypto.randomUUID(), question, createdAt: new Date().toISOString(), feedback: null, answer: {text, origin: "knowledge_base", sources: [], entryIds, confidence: 0.9, personalized: false}});
 
-test("the video registry is consistent and every attached video is registered", () => {
+test("the video registry is consistent and every attached video is registered", async () => {
   const ids = videoRegistry.map(video => video.id);
   assert.equal(new Set(ids).size, ids.length, "duplicate video ids");
   for (const video of videoRegistry) {
@@ -53,7 +53,7 @@ test("the video registry is consistent and every attached video is registered", 
   }
 });
 
-test("videos are matched to the subject of the question, never reused across unrelated careers", () => {
+test("videos are matched to the subject of the question, never reused across unrelated careers", async () => {
   const python = videosForSubject("python backend developer roadmap").map(video => video.id);
   assert.ok(python.includes("jBzwzrDvZ18"), "python backend course expected");
   assert.ok(python.every(id => videoById(id)!.topics.some(topic => /python|backend/.test(topic))));
@@ -86,7 +86,7 @@ test("youtube resources are re-verified live, dropped when YouTube says gone, an
 });
 
 test("answers carry grouped resources: videos, official bodies and learning material", async () => {
-  const {db, sqlite} = setup();
+  const {db, client: sqlite} = await setup();
   try {
     await offline(async () => {
       const answer = await answerQuestion(db, "alice", "Give me a Python backend developer roadmap", {useProfile: false, allowAi: true}, []);
@@ -107,9 +107,9 @@ test("answers carry grouped resources: videos, official bodies and learning mate
 });
 
 test("career context never leaks: a data science roadmap followed by an accountant question answers accounting", async () => {
-  const {db, sqlite} = setup();
+  const {db, client: sqlite} = await setup();
   try {
-    saveCareerBrief(db, "alice", {role: "Data Science", skills: ["Python", "Pandas"], experienceLevel: "entry", cities: ["kochi"], workMode: "any", salaryPreference: "", sources: ["technopark"], rankingGoal: "best-fit", cvUploadId: null});
+    await saveCareerBrief(db, "alice", {role: "Data Science", skills: ["Python", "Pandas"], experienceLevel: "entry", cities: ["kochi"], workMode: "any", salaryPreference: "", sources: ["technopark"], rankingGoal: "best-fit", cvUploadId: null});
     await offline(async () => {
       const first = await answerQuestion(db, "alice", "Give me a Data Scientist roadmap.", {useProfile: true, allowAi: true}, []);
       assert.deepEqual(first.entryIds, ["data-science-roadmap"]);
@@ -137,7 +137,7 @@ test("career context never leaks: a data science roadmap followed by an accounta
 });
 
 test("comparison questions are answered by authored comparison entries and other roles resolve to their own roadmaps", async () => {
-  const {db, sqlite} = setup();
+  const {db, client: sqlite} = await setup();
   try {
     await offline(async () => {
       assert.equal(intent("Should I learn Python or Java for backend development?"), "comparison");
@@ -167,7 +167,7 @@ test("comparison questions are answered by authored comparison entries and other
 });
 
 test("resource answers point at verified catalogue entries with titles, providers, URLs, descriptions and types", async () => {
-  const {db, sqlite} = setup();
+  const {db, client: sqlite} = await setup();
   try {
     await offline(async () => {
       const answer = await answerQuestion(db, "alice", "What are the best free resources to learn Python?", {useProfile: false, allowAi: true}, []);

@@ -1,5 +1,5 @@
 import { desc, eq } from "drizzle-orm";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { cvUploads } from "@/lib/db/schema";
 import type { CvResult } from "@/lib/cv/types";
 import { decryptJson } from "@/lib/security/crypto";
@@ -22,7 +22,6 @@ import type {
   SkillGap,
 } from "./types";
 
-type Database = ReturnType<typeof openDatabase>["db"];
 type LatestCv = CvResult & { id: string; filename: string };
 
 const roleRequirementCatalog = [
@@ -89,8 +88,8 @@ function roleRequirements(role: string) {
   );
 }
 
-function latestCv(db: Database, userId: string): LatestCv | null {
-  const row = db
+async function latestCv(db: Database, userId: string): Promise<LatestCv | null> {
+  const row = await db
     .select()
     .from(cvUploads)
     .where(eq(cvUploads.userId, userId))
@@ -854,10 +853,10 @@ function setupSnapshot(
   };
 }
 
-export function buildCareerOsSnapshot(db: Database, userId: string): CareerOsSnapshot {
-  const brief = loadCareerBrief(db, userId) ?? defaultCareerBrief();
-  const applications = listApplications(db, userId);
-  const cv = latestCv(db, userId);
+export async function buildCareerOsSnapshot(db: Database, userId: string): Promise<CareerOsSnapshot> {
+  const brief = (await loadCareerBrief(db, userId)) ?? defaultCareerBrief();
+  const applications = await listApplications(db, userId);
+  const cv = await latestCv(db, userId);
   const profileStatus = {
     hasTargetRole: Boolean(brief.role.trim()),
     hasCv: Boolean(cv),

@@ -27,11 +27,11 @@ export async function GET(request: NextRequest) {
   const db = getDb();
   let session;
   try {
-    session = requireSession(db, request);
+    session = await requireSession(db, request);
   } catch {
     return authError();
   }
-  const brief = loadCareerBrief(db, session.userId);
+  const brief = await loadCareerBrief(db, session.userId);
   const rawQuery = request.nextUrl.searchParams.get("q") ?? "";
   const query = (rawQuery || brief?.role || "")
     .trim()

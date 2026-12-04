@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     // Never let a session replace an existing secret: a stolen session could
     // otherwise enrol its own authenticator and lock the owner out.
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const code = typeof body.code === "string" ? body.code : "";
     if (!secret || !verifyTotp(secret, code))
       return forbidden("Enter a valid multi-factor code.");
-    enableMfa(db, request, session.userId, secret);
+    await enableMfa(db, request, session.userId, secret);
     return jsonResponse({ ok: true });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return authError();

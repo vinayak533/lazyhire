@@ -1,10 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { cvUploads } from "@/lib/db/schema";
 import { decryptJson, decryptText } from "@/lib/security/crypto";
 import type { CvResult } from "./types";
-
-type Database = ReturnType<typeof openDatabase>["db"];
 
 export interface ReadableCvUpload {
   id: string;
@@ -25,12 +23,12 @@ function readable(row: typeof cvUploads.$inferSelect): ReadableCvUpload | null {
   };
 }
 
-export function loadReadableCv(
+export async function loadReadableCv(
   db: Database,
   userId: string,
   cvId: string,
-): ReadableCvUpload | null {
-  const row = db
+): Promise<ReadableCvUpload | null> {
+  const row = await db
     .select()
     .from(cvUploads)
     .where(and(eq(cvUploads.id, cvId), eq(cvUploads.userId, userId)))
@@ -38,11 +36,11 @@ export function loadReadableCv(
   return row ? readable(row) : null;
 }
 
-export function loadLatestReadableCv(
+export async function loadLatestReadableCv(
   db: Database,
   userId: string,
-): ReadableCvUpload | null {
-  const rows = db
+): Promise<ReadableCvUpload | null> {
+  const rows = await db
     .select()
     .from(cvUploads)
     .where(eq(cvUploads.userId, userId))

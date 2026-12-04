@@ -24,10 +24,10 @@ export async function GET(
   const db = getDb();
   const { id } = await context.params;
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     const token = cookieValue(request, downloadCookieName);
     if (!token) return forbidden();
-    const grant = db
+    const grant = await db
       .select()
       .from(downloadGrants)
       .where(
@@ -40,17 +40,17 @@ export async function GET(
       )
       .get();
     if (!grant || grant.expiresAt <= new Date()) return forbidden();
-    const upload = db
+    const upload = await db
       .select()
       .from(cvUploads)
       .where(and(eq(cvUploads.id, id), eq(cvUploads.userId, session.userId)))
       .get();
     if (!upload) return forbidden();
-    db.update(downloadGrants)
+    await db.update(downloadGrants)
       .set({ usedAt: new Date() })
       .where(eq(downloadGrants.tokenHash, grant.tokenHash))
       .run();
-    audit(db, request, "cv.downloaded", session.userId, { cvId: id });
+    await audit(db, request, "cv.downloaded", session.userId, { cvId: id });
     return new Response(decryptText(upload.textCiphertext), {
       headers: {
         ...privateHeaders,

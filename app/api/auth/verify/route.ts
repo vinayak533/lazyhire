@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   const db = getDb();
   try {
     const token = request.nextUrl.searchParams.get("token") ?? "";
-    const result = consumeEmailVerificationToken(db, request, token);
+    const result = await consumeEmailVerificationToken(db, request, token);
     const status =
       result.status === "verified"
         ? "success"
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   try {
     const body = JSON.parse(Buffer.from(await readLimitedBody(request, 20_000)).toString("utf8"));
     const token = typeof body.token === "string" ? body.token : "";
-    const userId = verifyEmailToken(db, request, token);
+    const userId = await verifyEmailToken(db, request, token);
     const session = await createSession(db, request, userId);
     const response = jsonResponse({ ok: true });
     response.cookies.set(

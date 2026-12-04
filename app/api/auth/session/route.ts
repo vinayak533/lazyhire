@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const session = getSession(getDb(), request);
+  const session = await getSession(getDb(), request);
   if (!session)
     return jsonResponse({ user: null, csrfToken: null }, { status: 401 });
   return jsonResponse({

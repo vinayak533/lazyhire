@@ -124,7 +124,7 @@ flowchart TD
 - **Prefer partial results to hidden failures:** independent source deadlines and warnings expose blocked or unavailable providers; a SQLite cache uses a documented 45-minute TTL.
 - **Retrieve before generating:** the assistant uses authored knowledge and optional local embeddings before configured LLM fallback, with privacy preferences gating external AI use.
 - **Keep private state behind server checks:** sessions, CSRF protection, encrypted persistence, and no-store responses protect candidate and conversation data.
-- **Use local infrastructure deliberately:** SQLite, file-based config, knowledge imports, and deterministic tests support local development; production needs persistent storage and compatible native Node packages rather than a stateless or Edge deployment.
+- **Same SQL locally and in production:** a local SQLite file keeps development offline, while production points the same libSQL client at a hosted Turso database so stateless serverless functions (Netlify) share one persistent store.
 
 The assistant is documented as a functioning pilot. The 4,000-entry content gate, broader expert review, and independent release evaluation remain incomplete; see [implementation notes and limits](docs/career-tutor.md).
 
@@ -140,8 +140,8 @@ The assistant is documented as a functioning pilot. The 4,000-entry content gate
 | Backend | pdf-parse, mammoth | PDF and DOCX text extraction with upload checks |
 | AI/ML | Provider chain: Groq, OpenRouter (free-model fallbacks), optional DeepSeek | CV review, tailoring, application drafts and the career assistant |
 | AI/ML | Authored tutor corpus, Transformers.js, local MiniLM embeddings | Knowledge retrieval and local semantic encoding |
-| Data | SQLite, better-sqlite3, Drizzle ORM, FTS5 | Local records, migrations, full-text retrieval, and encrypted private persistence |
-| Infra | Local files, persistent SQLite storage, local model cache | Development without managed infrastructure and deployment persistence |
+| Data | SQLite / Turso (libSQL), Drizzle ORM, FTS5 | Local or hosted records, migrations, full-text retrieval, and encrypted private persistence |
+| Infra | Netlify (OpenNext adapter), Turso, local model cache | Serverless hosting with a shared persistent database; offline local development |
 | DevOps | Node test runner, Playwright, ESLint, TypeScript checks | Backend/browser coverage and static checks |
 
 <a id="engineering-highlights"></a>
@@ -188,9 +188,10 @@ Local development can run without live AI, search, or email keys. Configure inte
 | Optional SMTP delivery | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` |
 | Development email outbox | `EMAIL_DEV_OUTBOX` |
 | Authentication and encryption | `AUTH_SECRET`, `AUTH_HMAC_SECRET`, `DATA_ENCRYPTION_KEY` |
+| Hosted database (production) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` |
 | Local storage | `DATABASE_PATH`, `TUTOR_MODEL_CACHE` |
 
-Production requires independent 32+ character auth/encryption secrets and email verification configuration. The default database path is `./data/orvio.sqlite`; the default model cache is `./data/models`.
+Production requires independent 32+ character auth/encryption secrets and email verification configuration. When `TURSO_DATABASE_URL` is set the app uses that Turso database; otherwise it uses the local file `./data/orvio.sqlite`. The default model cache is `./data/models`.
 
 ### Initialize and run
 
@@ -227,13 +228,30 @@ Open `http://127.0.0.1:3000`. See [career tutor setup and maintenance](docs/care
 | `npm run typecheck` | Run TypeScript checks |
 | `npm run test` | Run the Node test suite |
 | `npm run test:e2e` | Run Playwright browser tests |
-| `npm run db:migrate` | Apply SQLite migrations |
+| `npm run db:migrate` | Apply migrations (to Turso when `TURSO_DATABASE_URL` is set, else the local file) |
 | `npm run db:check` | Verify database connectivity |
 | `npm run kb:import` | Import authored career tutor knowledge |
 | `npm run kb:embed` | Build the local embedding cache |
 | `npm run brand:assets` | Regenerate LazyHire brand assets |
 
 </details>
+
+### Deploy to Netlify
+
+The repository includes a `netlify.toml`; Netlify detects Next.js and applies its adapter automatically. API routes run as serverless functions, whose disk is read-only and not shared, so production data lives in Turso.
+
+1. **Create the database token** (the database itself already exists): `turso db tokens create <db-name>`.
+2. **Migrate Turso once from your machine.** Put `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env.local`, then run `npm run db:migrate` and `npm run db:check`. Run `npm run kb:import` as well if you turn Career OS on.
+3. **Import the repository in Netlify** (Add new site → Import an existing project). The build command and publish directory come from `netlify.toml`.
+4. **Set environment variables** in Site configuration → Environment variables:
+   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
+   - `AUTH_SECRET`, `AUTH_HMAC_SECRET`, `DATA_ENCRYPTION_KEY`: new random values of 32+ characters each. Keep them stable, because changing them makes stored data unreadable.
+   - `APP_BASE_URL` (your Netlify URL), plus `EMAIL_FROM` and `RESEND_API_KEY` or the SMTP settings
+   - the AI and job-source keys you use (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `SERPAPI_KEY`, `AI_PROVIDER`, ...)
+   - `NEXT_PUBLIC_CAREER_OS=false`. `NEXT_PUBLIC_` values are inlined at build time, so redeploy after changing it.
+5. **Deploy**, then sign up on the live site to confirm the account persists across requests.
+
+Run `npm run db:migrate` against Turso again whenever a new file appears in `drizzle/`. Local embeddings (`kb:embed`) are not deployed; the career tutor falls back to keyword search on Netlify.
 
 <a id="project-structure"></a>
 
@@ -251,7 +269,7 @@ job-hunter/
 │   ├── cv/                # Parsing, scoring, storage, tailoring guardrails
 │   ├── career-os/         # Evidence-driven snapshot engine
 │   ├── career-tutor/      # Retrieval, authored knowledge, chat persistence
-│   ├── db/                # SQLite connection and Drizzle schema
+│   ├── db/                # libSQL (SQLite/Turso) connection and Drizzle schema
 │   └── security/          # Rate limits, crypto, audit, uploads, HTTP helpers
 ├── knowledge/career/      # Authored assistant corpus and resource registry
 ├── drizzle/               # SQLite migrations
@@ -295,7 +313,6 @@ npm run test:e2e
 - [ ] Add more first-party employer and campus placement sources.
 - [ ] Improve source health telemetry and historical provider reliability tracking.
 - [ ] Add import/export flows for application history.
-- [ ] Add optional deployment documentation for production hosting.
 
 <a id="author"></a>
 

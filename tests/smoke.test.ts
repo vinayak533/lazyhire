@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "../lib/db/connection";
 import { cvUploads } from "../lib/db/schema";
 import { buildCareerOsSnapshot } from "../lib/career-os/engine";
@@ -8,9 +8,9 @@ import { saveCareerBrief, upsertApplication } from "../lib/career/store";
 import { createJob } from "../lib/sources/shared";
 import { encryptJson, encryptText } from "../lib/security/crypto";
 
-test("Career OS smoke snapshot builds from private career data", () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+test("Career OS smoke snapshot builds from private career data", async () => {
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   try {
     const userId = "career-os-user";
     const cvResult = {
@@ -34,7 +34,7 @@ test("Career OS smoke snapshot builds from private career data", () => {
         sections: {},
       },
     };
-    db.insert(cvUploads)
+    await db.insert(cvUploads)
       .values({
         id: cvResult.id,
         userId,
@@ -47,7 +47,7 @@ test("Career OS smoke snapshot builds from private career data", () => {
         createdAt: new Date(),
       })
       .run();
-    saveCareerBrief(db, userId, {
+    await saveCareerBrief(db, userId, {
       role: "React Developer",
       skills: ["React", "TypeScript"],
       experienceLevel: "mid",
@@ -58,7 +58,7 @@ test("Career OS smoke snapshot builds from private career data", () => {
       rankingGoal: "best-fit",
       cvUploadId: cvResult.id,
     });
-    upsertApplication(db, userId, {
+    await upsertApplication(db, userId, {
       status: "saved",
       job: createJob("technopark", {
         title: "Frontend Engineer",
@@ -70,7 +70,7 @@ test("Career OS smoke snapshot builds from private career data", () => {
         skills: ["React", "TypeScript", "Playwright", "Docker"],
       }),
     });
-    const snapshot = buildCareerOsSnapshot(db, userId);
+    const snapshot = await buildCareerOsSnapshot(db, userId);
     assert.equal(snapshot.twin.role, "React Developer");
     assert.ok(snapshot.metrics.length >= 4);
     assert.ok(snapshot.radar.length >= 4);

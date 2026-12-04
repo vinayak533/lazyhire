@@ -89,7 +89,7 @@ test("answers carry grouped resources: videos, official bodies and learning mate
   const {db, sqlite} = setup();
   try {
     await offline(async () => {
-      const answer = await answerQuestion(db, "alice", "Give me a Python backend developer roadmap", {useProfile: false}, []);
+      const answer = await answerQuestion(db, "alice", "Give me a Python backend developer roadmap", {useProfile: false, allowAi: true}, []);
       assert.equal(answer.origin, "knowledge_base");
       assert.deepEqual(answer.entryIds, ["python-backend-roadmap"]);
       // An exact authored phrasing keeps its reviewed answer verbatim.
@@ -111,12 +111,12 @@ test("career context never leaks: a data science roadmap followed by an accounta
   try {
     saveCareerBrief(db, "alice", {role: "Data Science", skills: ["Python", "Pandas"], experienceLevel: "entry", cities: ["kochi"], workMode: "any", salaryPreference: "", sources: ["technopark"], rankingGoal: "best-fit", cvUploadId: null});
     await offline(async () => {
-      const first = await answerQuestion(db, "alice", "Give me a Data Scientist roadmap.", {useProfile: true}, []);
+      const first = await answerQuestion(db, "alice", "Give me a Data Scientist roadmap.", {useProfile: true, allowAi: true}, []);
       assert.deepEqual(first.entryIds, ["data-science-roadmap"]);
       assert.ok(first.youtube_resources!.every(source => videoById(source.id.replace(/^youtube-/, ""))!.topics.includes("data-science")));
       const history = [turn(first.text ? "Give me a Data Scientist roadmap." : "", first.text, first.entryIds)];
       for (const question of ["How do I become an Accountant?", "How do I become an accountant?", "Give me an accountant roadmap"]) {
-        const second = await answerQuestion(db, "alice", question, {useProfile: true}, history);
+        const second = await answerQuestion(db, "alice", question, {useProfile: true, allowAi: true}, history);
         assert.deepEqual(second.entryIds, ["accountant-roadmap"], question);
         assert.match(second.text, /bookkeeping|accounting equation/i);
         assert.doesNotMatch(second.text, /data scien|pandas|machine learning/i);
@@ -125,10 +125,10 @@ test("career context never leaks: a data science roadmap followed by an accounta
         assert.ok(!second.sources.some(source => source.id === "youtube-uD8DfbJrqRI"));
       }
       // The reverse order holds too, and a role-free follow-up may lean on the saved profile but says so.
-      const back = await answerQuestion(db, "alice", "How can I become a Data Scientist?", {useProfile: true}, history);
+      const back = await answerQuestion(db, "alice", "How can I become a Data Scientist?", {useProfile: true, allowAi: true}, history);
       assert.deepEqual(back.entryIds, ["data-science-roadmap"]);
       // A different named role with no corpus entry still never inherits the profile role.
-      const other = await answerQuestion(db, "alice", "How do I become a marine biologist?", {useProfile: true}, history);
+      const other = await answerQuestion(db, "alice", "How do I become a marine biologist?", {useProfile: true, allowAi: true}, history);
       assert.match(other.text, /Target: marine biologist\./);
       assert.doesNotMatch(other.text, /data scien/i);
       assert.deepEqual(other.youtube_resources, []);
@@ -141,7 +141,7 @@ test("comparison questions are answered by authored comparison entries and other
   try {
     await offline(async () => {
       assert.equal(intent("Should I learn Python or Java for backend development?"), "comparison");
-      const comparison = await answerQuestion(db, "alice", "Should I learn Python or Java for backend development?", {useProfile: false}, []);
+      const comparison = await answerQuestion(db, "alice", "Should I learn Python or Java for backend development?", {useProfile: false, allowAi: true}, []);
       assert.equal(comparison.origin, "knowledge_base"); assert.deepEqual(comparison.entryIds, ["python-vs-java-backend"]);
       assert.match(comparison.text, /Spring Boot/); assert.match(comparison.text, /FastAPI/);
       for (const [question, expected] of [
@@ -155,7 +155,7 @@ test("comparison questions are answered by authored comparison entries and other
         ["How do I become a React developer?", "react-developer-roadmap"],
         ["How do I become a digital marketer?", "marketing-entry"],
       ] as const) {
-        const answer = await answerQuestion(db, "alice", question, {useProfile: false}, []);
+        const answer = await answerQuestion(db, "alice", question, {useProfile: false, allowAi: true}, []);
         assert.deepEqual(answer.entryIds, [expected], question);
         assert.equal(answer.origin, "knowledge_base", question);
       }
@@ -170,7 +170,7 @@ test("resource answers point at verified catalogue entries with titles, provider
   const {db, sqlite} = setup();
   try {
     await offline(async () => {
-      const answer = await answerQuestion(db, "alice", "What are the best free resources to learn Python?", {useProfile: false}, []);
+      const answer = await answerQuestion(db, "alice", "What are the best free resources to learn Python?", {useProfile: false, allowAi: true}, []);
       assert.deepEqual(answer.entryIds, ["free-python-resources"]);
       assert.ok(answer.sources.length >= 6);
       for (const source of answer.sources) {

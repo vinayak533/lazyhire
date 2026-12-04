@@ -13,8 +13,12 @@ import {
   authenticateUser,
   createPasswordReset,
   createSession,
+  enableMfa,
+  generateTotpSecret,
   getSession,
+  MfaRequiredError,
   registerUser,
+  totp,
   resetPassword,
   revokeAllSessions,
   sessionCookieName,
@@ -67,6 +71,35 @@ async function verifiedUser(email: string) {
   const userId = registered.userId;
   return { db, sqlite, userId };
 }
+
+test("an account with MFA on cannot sign in with the password alone", async () => {
+  const { db, sqlite, userId } = await verifiedUser("auth-mfa@example.test");
+  try {
+    const secret = generateTotpSecret();
+    enableMfa(db, req(), userId, secret);
+    const email = "auth-mfa@example.test";
+    const step = Math.floor(Date.now() / 30_000);
+    // No code: the password matched, so the account asks for its second factor.
+    await assert.rejects(authenticateUser(db, req(), { email, password }), MfaRequiredError);
+    // A wrong or malformed code is refused the same way.
+    const wrong = totp(secret, step + 5);
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: wrong }), MfaRequiredError);
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: "12ab56" }), MfaRequiredError);
+    // A wrong password with a valid code never reaches the MFA step.
+    await assert.rejects(
+      authenticateUser(db, req(), { email, password: "wrong password", mfaCode: totp(secret, step) }),
+      (error: unknown) => !(error instanceof MfaRequiredError),
+    );
+    // Password plus the current code signs in, spaces from copy-paste included.
+    const code = totp(secret, step);
+    assert.equal(await authenticateUser(db, req(), { email, password, mfaCode: `${code.slice(0, 3)} ${code.slice(3)}` }), userId);
+    // A flagged account whose secret is missing fails closed.
+    db.update(users).set({ mfaSecretCiphertext: null }).where(eq(users.id, userId)).run();
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: code }), MfaRequiredError);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test("auth hashes passwords, signs in with email and password, issues CSRF-protected sessions and expires idle sessions", async () => {
   const { db, sqlite, userId } = await verifiedUser("auth-a@example.test");

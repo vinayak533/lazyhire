@@ -16,14 +16,20 @@ type TurnRow = {
 };
 const ttl = 45 * 60_000;
 
+/**
+ * Version 1 rows were written while AI fallback was forced on, so their
+ * allow_ai = 1 records no choice the person made. Only a value saved under the
+ * current policy counts as consent.
+ */
+const AI_CONSENT_POLICY_VERSION = 2;
 export function getPreferences(db: TutorDb, userId: string): TutorPreferences {
-  const row = db.$client.prepare("SELECT use_profile FROM career_tutor_preferences WHERE user_id = ?").get(userId) as {use_profile: number} | undefined;
-  return row ? {useProfile: Boolean(row.use_profile)} : defaultPreferences;
+  const row = db.$client.prepare("SELECT use_profile, allow_ai, policy_version FROM career_tutor_preferences WHERE user_id = ?").get(userId) as {use_profile: number; allow_ai: number; policy_version: number} | undefined;
+  if (!row) return defaultPreferences;
+  return {useProfile: Boolean(row.use_profile), allowAi: row.policy_version >= AI_CONSENT_POLICY_VERSION && row.allow_ai === 1};
 }
 export function savePreferences(db: TutorDb, userId: string, preferences: TutorPreferences) {
-  // allow_ai stays in the schema for compatibility; AI fallback is now automatic for everyone.
-  db.$client.prepare("INSERT INTO career_tutor_preferences(user_id, use_profile, allow_ai, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET use_profile = excluded.use_profile, allow_ai = excluded.allow_ai, updated_at = excluded.updated_at, policy_version = 1")
-    .run(userId, Number(preferences.useProfile), 1, Date.now());
+  db.$client.prepare("INSERT INTO career_tutor_preferences(user_id, use_profile, allow_ai, policy_version, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET use_profile = excluded.use_profile, allow_ai = excluded.allow_ai, policy_version = excluded.policy_version, updated_at = excluded.updated_at")
+    .run(userId, Number(preferences.useProfile), Number(preferences.allowAi), AI_CONSENT_POLICY_VERSION, Date.now());
   return preferences;
 }
 export function conversation(db: TutorDb, session: AuthSession, id?: string): Conversation {

@@ -64,12 +64,14 @@ export const entrySchema = z.object({
   variants: z.record(z.string(), z.string()).default({}),
 });
 export type KnowledgeEntry = z.infer<typeof entrySchema>;
-// AI fallback is automatic; the only user-controlled setting is profile use.
+// Both start off. allowAi is consent to send a question the reviewed guides cannot
+// answer to the configured external AI provider; without it nothing leaves the server.
 export const preferencesSchema = z.object({
   useProfile: z.boolean(),
+  allowAi: z.boolean(),
 });
 export type TutorPreferences = z.infer<typeof preferencesSchema>;
-export const defaultPreferences: TutorPreferences = { useProfile: false };
+export const defaultPreferences: TutorPreferences = { useProfile: false, allowAi: false };
 
 export interface TutorAnswer {
   text: string;

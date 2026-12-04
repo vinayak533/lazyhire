@@ -112,14 +112,14 @@ test("personalization is opt-in, scoped to the owner and does not send a full CV
   const {db, sqlite} = setup();
   try {
     saveCareerBrief(db, "alice", {role: "Python Developer", skills: ["Python"], experienceLevel: "mid", cities: ["kochi"], workMode: "remote", salaryPreference: "", sources: ["technopark"], rankingGoal: "best-fit", cvUploadId: null});
-    assert.deepEqual(getPreferences(db, "alice"), {useProfile: false});
+    assert.deepEqual(getPreferences(db, "alice"), {useProfile: false, allowAi: false});
     assert.equal(loadTutorContext(db, "bob").role, undefined);
-    const general = await answerQuestion(db, "alice", "How can I improve my resume?", {useProfile: false}, []);
+    const general = await answerQuestion(db, "alice", "How can I improve my resume?", {useProfile: false, allowAi: true}, []);
     assert.equal(general.personalized, false); assert.equal(general.text.includes("Python Developer"), false);
-    const personal = await answerQuestion(db, "alice", "How can I improve my resume?", {useProfile: true}, []);
+    const personal = await answerQuestion(db, "alice", "How can I improve my resume?", {useProfile: true, allowAi: true}, []);
     assert.equal(personal.origin, "knowledge_base"); assert.equal(personal.personalized, true);
     assert.ok(personal.text.includes("Python Developer"));
-    savePreferences(db, "alice", {useProfile: true});
+    savePreferences(db, "alice", {useProfile: true, allowAi: true});
     assert.equal(getPreferences(db, "bob").useProfile, false);
   } finally { sqlite.close(); }
 });
@@ -144,8 +144,8 @@ test("KB answers never invoke a generation provider, and no provider means an ho
   globalThis.fetch = async (input) => { if (!String(input).includes("youtube.com/oembed")) calls++; throw new Error("No provider calls expected"); };
   try {
     await withoutAiProviders(async () => {
-      assert.equal((await answerQuestion(db, "alice", "How do I prepare for an interview?", {useProfile: false}, [])).origin, "knowledge_base");
-      const fallback = await answerQuestion(db, "alice", "Help me with an unusual career decision involving orchestral auditions", {useProfile: false}, []);
+      assert.equal((await answerQuestion(db, "alice", "How do I prepare for an interview?", {useProfile: false, allowAi: true}, [])).origin, "knowledge_base");
+      const fallback = await answerQuestion(db, "alice", "Help me with an unusual career decision involving orchestral auditions", {useProfile: false, allowAi: true}, []);
       assert.equal(fallback.origin, "unavailable");
       // Nothing about providers, settings or routing leaks to the person asking.
       assert.doesNotMatch(fallback.text, /provider|settings|enable|deepseek|groq|gpt/i);
@@ -154,20 +154,60 @@ test("KB answers never invoke a generation provider, and no provider means an ho
   } finally { globalThis.fetch = original; sqlite.close(); }
 });
 
-test("questions outside the knowledge base fall back to the AI mentor automatically, with no setting", async () => {
+test("questions outside the knowledge base fall back to the AI mentor when the person allows it", async () => {
   const {db, sqlite} = setup();
   try {
     const reply = {recommendations: ["Record two short audition pieces and ask a teacher to critique the recordings before you book a slot."], facts: [], question: "Which instrument and level are you auditioning at?"};
     await withAiProvider(reply, async calls => {
-      const answer = await answerQuestion(db, "alice", "Help me with an unusual career decision involving orchestral auditions", {useProfile: false}, []);
+      const answer = await answerQuestion(db, "alice", "Help me with an unusual career decision involving orchestral auditions", {useProfile: false, allowAi: true}, []);
       assert.equal(answer.origin, "llm");
       assert.ok(calls() >= 1);
       assert.ok(answer.text.includes("audition pieces"));
       // A knowledge-base hit still never spends a provider call.
       const before = calls();
-      assert.equal((await answerQuestion(db, "alice", "How do I prepare for an interview?", {useProfile: false}, [])).origin, "knowledge_base");
+      assert.equal((await answerQuestion(db, "alice", "How do I prepare for an interview?", {useProfile: false, allowAi: true}, [])).origin, "knowledge_base");
       assert.equal(calls(), before);
     });
+  } finally { sqlite.close(); }
+});
+
+test("without AI consent nothing is sent to a provider, even when one is configured", async () => {
+  const {db, sqlite} = setup(); const original = globalThis.fetch; const key = process.env.GROQ_API_KEY; let providerCalls = 0;
+  process.env.GROQ_API_KEY = "test-key";
+  // Count only generation calls; public video metadata checks are not one.
+  globalThis.fetch = async (input) => {
+    if (/groq\.com|deepseek/i.test(String(input))) providerCalls++;
+    throw new Error("No provider calls expected");
+  };
+  try {
+    const declined = await answerQuestion(db, "alice", "Help me with an unusual career decision involving orchestral auditions", {useProfile: true, allowAi: false}, []);
+    assert.equal(declined.origin, "unavailable");
+    // The person controls this setting, so the reply names it.
+    assert.match(declined.text, /Allow AI mentor answers/);
+    // A role the corpus lacks gets the local template instead of a generated roadmap.
+    const roadmap = await answerQuestion(db, "alice", "Give me a roadmap for a marine biologist", {useProfile: false, allowAi: false}, []);
+    assert.notEqual(roadmap.origin, "llm");
+    assert.match(roadmap.text, /Target: marine biologist\./);
+    // Reviewed answers are unaffected.
+    assert.equal((await answerQuestion(db, "alice", "How do I prepare for an interview?", {useProfile: false, allowAi: false}, [])).origin, "knowledge_base");
+    assert.equal(providerCalls, 0);
+  } finally {
+    globalThis.fetch = original;
+    if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key;
+    sqlite.close();
+  }
+});
+
+test("AI consent saved before the consent policy existed does not count", () => {
+  const {db, sqlite} = setup();
+  try {
+    // The old code wrote allow_ai = 1 for everyone under policy version 1.
+    db.$client.prepare("INSERT INTO career_tutor_preferences(user_id, use_profile, allow_ai, policy_version, updated_at) VALUES ('legacy', 1, 1, 1, 0)").run();
+    assert.deepEqual(getPreferences(db, "legacy"), {useProfile: true, allowAi: false});
+    savePreferences(db, "legacy", {useProfile: true, allowAi: true});
+    assert.deepEqual(getPreferences(db, "legacy"), {useProfile: true, allowAi: true});
+    savePreferences(db, "legacy", {useProfile: false, allowAi: false});
+    assert.deepEqual(getPreferences(db, "legacy"), {useProfile: false, allowAi: false});
   } finally { sqlite.close(); }
 });
 
@@ -189,28 +229,28 @@ test("a roadmap request is answered for the role named in the latest message, ne
 
     await withoutAiProviders(async () => {
       for (const useProfile of [true, false]) {
-        const answer = await answerQuestion(db, "alice", "Give me a roadmap for an Accountant", {useProfile}, []);
+        const answer = await answerQuestion(db, "alice", "Give me a roadmap for an Accountant", {useProfile, allowAi: true}, []);
         assert.match(answer.text, /Target: Accountant\./, `useProfile=${useProfile}`);
         assert.doesNotMatch(answer.text, /data scien/i, `useProfile=${useProfile}`);
         assert.notEqual(answer.origin, "clarification");
       }
       // A role the reviewed corpus covers is answered from that entry, not a template.
-      const covered = await answerQuestion(db, "alice", "Give me a roadmap for a data analyst", {useProfile: true}, []);
+      const covered = await answerQuestion(db, "alice", "Give me a roadmap for a data analyst", {useProfile: true, allowAi: true}, []);
       assert.equal(covered.origin, "knowledge_base"); assert.deepEqual(covered.entryIds, ["data-analyst-roadmap"]);
-      const scientist = await answerQuestion(db, "alice", "How can I become a data scientist?", {useProfile: false}, []);
+      const scientist = await answerQuestion(db, "alice", "How can I become a data scientist?", {useProfile: false, allowAi: true}, []);
       assert.deepEqual(scientist.entryIds, ["data-science-roadmap"]);
       // Only a message that names no role at all may use the saved profile, and it says so.
-      const bare = await answerQuestion(db, "alice", "Give me a roadmap", {useProfile: true}, []);
+      const bare = await answerQuestion(db, "alice", "Give me a roadmap", {useProfile: true, allowAi: true}, []);
       assert.match(bare.text, /Target: Data Science \(from your saved career profile/);
-      assert.equal((await answerQuestion(db, "alice", "Give me a roadmap", {useProfile: false}, [])).origin, "clarification");
+      assert.equal((await answerQuestion(db, "alice", "Give me a roadmap", {useProfile: false, allowAi: true}, [])).origin, "clarification");
       // A learning question that names no role is not a roadmap request; it must not stall on "which role?".
-      const learn = await answerQuestion(db, "alice", "Should I learn Go or Rust for backend jobs?", {useProfile: false}, []);
+      const learn = await answerQuestion(db, "alice", "Should I learn Go or Rust for backend jobs?", {useProfile: false, allowAi: true}, []);
       assert.notEqual(learn.origin, "clarification");
       assert.doesNotMatch(learn.text, /Which role should this roadmap target/);
     });
     // Accounting is now a reviewed entry, so the mentor is never spent on it.
     await withAiProvider({}, async calls => {
-      const covered = await answerQuestion(db, "alice", "Give me a roadmap for an Accountant", {useProfile: true}, []);
+      const covered = await answerQuestion(db, "alice", "Give me a roadmap for an Accountant", {useProfile: true, allowAi: true}, []);
       assert.equal(covered.origin, "knowledge_base"); assert.deepEqual(covered.entryIds, ["accountant-roadmap"]); assert.equal(calls(), 0);
       assert.match(covered.text, /Target: Accountant\./); assert.doesNotMatch(covered.text, /data scien/i);
     });
@@ -221,7 +261,7 @@ test("a roadmap request is answered for the role named in the latest message, ne
       {title: "Tools and job readiness", focus: "Get comfortable with one accounting package and advanced spreadsheet work, research the professional bodies and qualifications for accountants where you live, and rehearse explaining a reconciliation you completed."},
     ], project: "Keep a full set of books for a fictional small business for one quarter, close each month, and produce the three financial statements with notes on every adjustment.", checkpoints: ["You can close a month without guidance.", "You can explain each balance-sheet line to a non-accountant."], question: "Do you already have a commerce background?"};
     await withAiProvider(generated, async calls => {
-      const answer = await answerQuestion(db, "alice", "Give me a roadmap for a marine biologist", {useProfile: true}, []);
+      const answer = await answerQuestion(db, "alice", "Give me a roadmap for a marine biologist", {useProfile: true, allowAi: true}, []);
       assert.equal(answer.origin, "llm"); assert.equal(calls(), 1);
       assert.match(answer.text, /Target: marine biologist\./); assert.match(answer.text, /Phase 1: Foundations of marine biology/);
       assert.doesNotMatch(answer.text, /data scien/i);

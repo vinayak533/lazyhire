@@ -94,6 +94,13 @@ function cookieValue(request: Request, name: string) {
     ?.slice(name.length + 1);
 }
 
+/** The password was right; the account also needs its authenticator code. */
+export class MfaRequiredError extends Error {
+  constructor(message = "Enter the 6-digit code from your authenticator app.") {
+    super(message);
+  }
+}
+
 export function sessionCookieOptions(expires: Date, request: Request) {
   return {
     httpOnly: true,
@@ -394,6 +401,21 @@ export async function authenticateUser(
       ? await verifyPassword(password, row.passwordHash)
       : false;
   if (!valid || !row) throw new Error("Invalid email or password.");
+  // The password alone is not enough once MFA is on. This runs only after the
+  // password matched, so "MFA required" never tells a guesser anything new.
+  if (row.mfaEnabled === 1) {
+    const code =
+      typeof body.mfaCode === "string" ? body.mfaCode.replace(/\s/g, "") : "";
+    if (!code) throw new MfaRequiredError();
+    // A flagged account with no stored secret cannot be verified: fail closed.
+    const secret = row.mfaSecretCiphertext
+      ? decryptText(row.mfaSecretCiphertext)
+      : "";
+    if (!secret || !verifyTotp(secret, code)) {
+      audit(db, request, "auth.mfa_failed", row.id, {});
+      throw new MfaRequiredError("That code is not valid. Enter the current 6-digit code.");
+    }
+  }
   audit(db, request, "auth.login", row.id, {});
   return row.id;
 }

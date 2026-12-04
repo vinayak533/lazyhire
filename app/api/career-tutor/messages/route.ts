@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const answer = await answerQuestion(db, session.userId, input.question, preferences, turns, request.signal);
     const currentSession = requireSession(db, request);
     const currentPreferences = getPreferences(db, session.userId);
-    if (currentSession.tokenHash !== session.tokenHash || (preferences.useProfile && !currentPreferences.useProfile)) throw new TutorError(409, "Your privacy settings changed. Please send the question again.");
+    if (currentSession.tokenHash !== session.tokenHash || (preferences.useProfile && !currentPreferences.useProfile) || (preferences.allowAi && !currentPreferences.allowAi)) throw new TutorError(409, "Your privacy settings changed. Please send the question again.");
     return jsonResponse({turn: saveTurn(db, session, input.conversationId, input.requestId, input.question, answer, Date.now() - started)});
   } catch (error) { return tutorError(error); }
   finally { if (lock) releaseConversation(db, lock.userId, lock.id); }

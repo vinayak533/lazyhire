@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     const bytes = await readLimitedBody(request, MAX_CV_BYTES + 100_000);
     const form = await new Response(Buffer.from(bytes), {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const analysis = scoreCv(parsed);
     const id = randomUUID();
     const result = { id, filename, parsed, analysis };
-    db.insert(cvUploads)
+    await db.insert(cvUploads)
       .values({
         id,
         userId: session.userId,
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
         createdAt: new Date(),
       })
       .run();
-    audit(db, request, "cv.uploaded", session.userId, {
+    await audit(db, request, "cv.uploaded", session.userId, {
       cvId: id,
       mimeType: file.type || null,
     });

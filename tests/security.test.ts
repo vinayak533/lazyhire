@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq } from "drizzle-orm";
 import { openDatabase } from "../lib/db/connection";
 import {
@@ -64,8 +64,8 @@ function req(cookie = "") {
 }
 
 async function verifiedUser(email: string) {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   const registered = await registerUser(db, req(), { email, password });
   assert.equal(registered.verificationRequired, false);
   const userId = registered.userId;
@@ -76,7 +76,7 @@ test("an account with MFA on cannot sign in with the password alone", async () =
   const { db, sqlite, userId } = await verifiedUser("auth-mfa@example.test");
   try {
     const secret = generateTotpSecret();
-    enableMfa(db, req(), userId, secret);
+    await enableMfa(db, req(), userId, secret);
     const email = "auth-mfa@example.test";
     const step = Math.floor(Date.now() / 30_000);
     // No code: the password matched, so the account asks for its second factor.
@@ -94,7 +94,7 @@ test("an account with MFA on cannot sign in with the password alone", async () =
     const code = totp(secret, step);
     assert.equal(await authenticateUser(db, req(), { email, password, mfaCode: `${code.slice(0, 3)} ${code.slice(3)}` }), userId);
     // A flagged account whose secret is missing fails closed.
-    db.update(users).set({ mfaSecretCiphertext: null }).where(eq(users.id, userId)).run();
+    await db.update(users).set({ mfaSecretCiphertext: null }).where(eq(users.id, userId)).run();
     await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: code }), MfaRequiredError);
   } finally {
     sqlite.close();
@@ -104,7 +104,7 @@ test("an account with MFA on cannot sign in with the password alone", async () =
 test("auth hashes passwords, signs in with email and password, issues CSRF-protected sessions and expires idle sessions", async () => {
   const { db, sqlite, userId } = await verifiedUser("auth-a@example.test");
   try {
-    const user = db.select().from(users).where(eq(users.id, userId)).get()!;
+    const user = (await db.select().from(users).where(eq(users.id, userId)).get())!;
     assert.notEqual(user.passwordHash, password);
     assert.ok(user.emailVerifiedAt);
     await assert.rejects(
@@ -120,10 +120,10 @@ test("auth hashes passwords, signs in with email and password, issues CSRF-prote
       }),
     );
     const created = await createSession(db, req(), userId);
-    const session = getSession(
+    const session = (await getSession(
       db,
       req(`${sessionCookieName}=${created.token}`),
-    )!;
+    ))!;
     assert.equal(session.userId, userId);
     assert.doesNotThrow(() =>
       verifyCsrf(
@@ -134,12 +134,12 @@ test("auth hashes passwords, signs in with email and password, issues CSRF-prote
       ),
     );
     assert.throws(() => verifyCsrf(req(), session));
-    db.update(sessions)
+    await db.update(sessions)
       .set({ idleExpiresAt: new Date(Date.now() - 1000) })
       .where(eq(sessions.tokenHash, session.tokenHash))
       .run();
     assert.equal(
-      getSession(db, req(`${sessionCookieName}=${created.token}`)),
+      await getSession(db, req(`${sessionCookieName}=${created.token}`)),
       null,
     );
   } finally {
@@ -151,10 +151,10 @@ test("password reset revokes active sessions and updates the stored password", a
   const { db, sqlite, userId } = await verifiedUser("reset-a@example.test");
   try {
     const session = await createSession(db, req(), userId);
-    const token = createPasswordReset(db, req(), "reset-a@example.test");
+    const token = await createPasswordReset(db, req(), "reset-a@example.test");
     await resetPassword(db, req(), token, "NewStrongPass123!");
     assert.equal(
-      getSession(db, req(`${sessionCookieName}=${session.token}`)),
+      await getSession(db, req(`${sessionCookieName}=${session.token}`)),
       null,
     );
     await assert.rejects(
@@ -175,8 +175,8 @@ test("password reset revokes active sessions and updates the stored password", a
 });
 
 test("simple registration rejects duplicate accounts and accepts short plain passwords", async () => {
-  const { db, sqlite } = openDatabase(":memory:");
-  migrate(db, { migrationsFolder: "./drizzle" });
+  const { db, client: sqlite } = openDatabase(":memory:");
+  await migrate(db, { migrationsFolder: "./drizzle" });
   try {
     const registered = await registerUser(db, req(), {
       email: "fresh@example.test",
@@ -258,25 +258,25 @@ test("career data is encrypted at rest and isolated by authenticated owner", asy
     sourceUrl: "https://example.com/a",
   });
   try {
-    saveCareerBrief(db, userA, brief);
-    upsertApplication(db, userA, {
+    await saveCareerBrief(db, userA, brief);
+    await upsertApplication(db, userA, {
       job,
       status: "saved",
       notes: "private note",
     });
-    assert.equal(loadCareerBrief(db, userB), null);
-    assert.equal(listApplications(db, userB).length, 0);
-    assert.equal(listApplications(db, userA).length, 1);
-    const rawBrief = db
+    assert.equal(await loadCareerBrief(db, userB), null);
+    assert.equal((await listApplications(db, userB)).length, 0);
+    assert.equal((await listApplications(db, userA)).length, 1);
+    const rawBrief = (await db
       .select()
       .from(careerBriefs)
       .where(eq(careerBriefs.userId, userA))
-      .get()!;
-    const rawApplication = db
+      .get())!;
+    const rawApplication = (await db
       .select()
       .from(applications)
       .where(eq(applications.userId, userA))
-      .get()!;
+      .get())!;
     assert.ok(!rawBrief.briefJson.includes("React Developer"));
     assert.ok(!rawApplication.notes.includes("private note"));
     assert.ok(!rawApplication.jobSnapshot.includes("Private Studio"));
@@ -290,13 +290,13 @@ test("logout from all devices invalidates every server-side session", async () =
   try {
     const one = await createSession(db, req(), userId);
     const two = await createSession(db, req(), userId);
-    revokeAllSessions(db, req(), userId);
+    await revokeAllSessions(db, req(), userId);
     assert.equal(
-      getSession(db, req(`${sessionCookieName}=${one.token}`)),
+      await getSession(db, req(`${sessionCookieName}=${one.token}`)),
       null,
     );
     assert.equal(
-      getSession(db, req(`${sessionCookieName}=${two.token}`)),
+      await getSession(db, req(`${sessionCookieName}=${two.token}`)),
       null,
     );
   } finally {
@@ -304,7 +304,7 @@ test("logout from all devices invalidates every server-side session", async () =
   }
 });
 
-test("upload scanner rejects disguised files, active PDFs and DOCX external relationships", () => {
+test("upload scanner rejects disguised files, active PDFs and DOCX external relationships", async () => {
   assert.doesNotThrow(() =>
     scanUploadedCv(
       docxFixture(),
@@ -340,7 +340,7 @@ test("upload scanner rejects disguised files, active PDFs and DOCX external rela
   );
 });
 
-test("the CSP carries a per-request script nonce and private pages redirect when signed out", () => {
+test("the CSP carries a per-request script nonce and private pages redirect when signed out", async () => {
   const call = (pathname: string, cookie?: string) => {
     const url = `https://lazyhire.test${pathname}`;
     const request = new NextRequest(
@@ -416,7 +416,7 @@ test("production refuses public placeholder or fallback encryption keys", async 
   }
 });
 
-test("Career OS and its tutor stay hidden unless the flag turns them on", () => {
+test("Career OS and its tutor stay hidden unless the flag turns them on", async () => {
   const call = (pathname: string) =>
     proxy(
       new NextRequest(

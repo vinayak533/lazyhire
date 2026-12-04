@@ -23,24 +23,24 @@ export const dynamic = "force-dynamic";
 export async function DELETE(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
-    audit(db, request, "account.deleted", session.userId, {});
-    deleteTutorData(db, session.userId);
-    db.delete(applications).where(eq(applications.userId, session.userId)).run();
-    db.delete(careerBriefs).where(eq(careerBriefs.userId, session.userId)).run();
-    db.delete(cvUploads).where(eq(cvUploads.userId, session.userId)).run();
-    db.delete(aiAnalysisCache).where(eq(aiAnalysisCache.userId, session.userId)).run();
-    db.delete(downloadGrants).where(eq(downloadGrants.userId, session.userId)).run();
-    db.delete(emailVerificationTokens)
+    await audit(db, request, "account.deleted", session.userId, {});
+    await deleteTutorData(db, session.userId);
+    await db.delete(applications).where(eq(applications.userId, session.userId)).run();
+    await db.delete(careerBriefs).where(eq(careerBriefs.userId, session.userId)).run();
+    await db.delete(cvUploads).where(eq(cvUploads.userId, session.userId)).run();
+    await db.delete(aiAnalysisCache).where(eq(aiAnalysisCache.userId, session.userId)).run();
+    await db.delete(downloadGrants).where(eq(downloadGrants.userId, session.userId)).run();
+    await db.delete(emailVerificationTokens)
       .where(eq(emailVerificationTokens.userId, session.userId))
       .run();
-    db.delete(passwordResetTokens)
+    await db.delete(passwordResetTokens)
       .where(eq(passwordResetTokens.userId, session.userId))
       .run();
-    db.delete(auditLogs).where(eq(auditLogs.userId, session.userId)).run();
-    db.delete(sessions).where(eq(sessions.userId, session.userId)).run();
-    db.update(users)
+    await db.delete(auditLogs).where(eq(auditLogs.userId, session.userId)).run();
+    await db.delete(sessions).where(eq(sessions.userId, session.userId)).run();
+    await db.update(users)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
       .where(eq(users.id, session.userId))
       .run();

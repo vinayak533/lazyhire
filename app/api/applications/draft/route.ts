@@ -20,7 +20,7 @@ const requestSchema = z.object({
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     const input = requestSchema.parse(
       JSON.parse(
@@ -28,8 +28,8 @@ export async function POST(request: Request) {
       ),
     );
     const cv = input.cvId
-      ? loadReadableCv(db, session.userId, input.cvId)
-      : loadLatestReadableCv(db, session.userId);
+      ? await loadReadableCv(db, session.userId, input.cvId)
+      : await loadLatestReadableCv(db, session.userId);
     if (!cv)
       return jsonResponse(
         {
@@ -48,11 +48,11 @@ export async function POST(request: Request) {
       job: input.job,
       cv,
     });
-    const application = upsertApplication(db, session.userId, {
+    const application = await upsertApplication(db, session.userId, {
       job: input.job,
       status: "saved",
     });
-    audit(db, request, "application.draft_created", session.userId, {
+    await audit(db, request, "application.draft_created", session.userId, {
       jobId: input.job.id,
       cvId: cv.id,
       draftId: draft.id,

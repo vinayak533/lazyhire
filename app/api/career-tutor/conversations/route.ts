@@ -9,9 +9,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   try {
-    const db = getDb(); const session = requireSession(db, request); verifyCsrf(request, session);
-    checkRateLimit(db, keyedHash(`tutor-conversations:${session.userId}`), 12, 60_000);
-    const chat = conversation(db, session);
-    return jsonResponse({conversationId: chat.id, preferences: getPreferences(db, session.userId), turns: []});
+    const db = getDb(); const session = await requireSession(db, request); verifyCsrf(request, session);
+    await checkRateLimit(db, keyedHash(`tutor-conversations:${session.userId}`), 12, 60_000);
+    const chat = await conversation(db, session);
+    return jsonResponse({conversationId: chat.id, preferences: await getPreferences(db, session.userId), turns: []});
   } catch (error) { return tutorError(error); }
 }

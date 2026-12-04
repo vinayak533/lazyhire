@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
-    revokeCurrentSession(db, request, session.userId);
+    await revokeCurrentSession(db, request, session.userId);
     const response = jsonResponse({ ok: true });
     response.cookies.set(sessionCookieName, "", {
       httpOnly: true,

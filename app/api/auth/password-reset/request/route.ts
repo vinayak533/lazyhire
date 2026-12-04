@@ -18,7 +18,7 @@ export async function POST(request: Request) {
       Buffer.from(await readLimitedBody(request, 20_000)).toString("utf8"),
     );
     const email = typeof body.email === "string" ? body.email : "";
-    const reset = createPasswordResetEmail(getDb(), request, email);
+    const reset = await createPasswordResetEmail(getDb(), request, email);
     let devResetUrl: string | undefined;
     if (reset) {
       const resetUrl = buildPasswordResetUrl(request, reset.token);

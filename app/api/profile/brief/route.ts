@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
-    return jsonResponse({ brief: loadCareerBrief(db, session.userId) });
+    const session = await requireSession(db, request);
+    return jsonResponse({ brief: await loadCareerBrief(db, session.userId) });
   } catch {
     return authError();
   }
@@ -22,13 +22,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     const body = JSON.parse(
       Buffer.from(await readLimitedBody(request, 80_000)).toString("utf8"),
     );
-    const brief = saveCareerBrief(db, session.userId, body);
-    audit(db, request, "profile.brief_saved", session.userId, {});
+    const brief = await saveCareerBrief(db, session.userId, body);
+    await audit(db, request, "profile.brief_saved", session.userId, {});
     return jsonResponse({ brief });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED")

@@ -7,12 +7,12 @@ import { tutorBody, tutorError } from "@/lib/career-tutor/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
-  try { const db = getDb(); const session = requireSession(db, request); return jsonResponse({preferences: getPreferences(db, session.userId)}); }
+  try { const db = getDb(); const session = await requireSession(db, request); return jsonResponse({preferences: await getPreferences(db, session.userId)}); }
   catch (error) { return tutorError(error); }
 }
 export async function PATCH(request: Request) {
   try {
-    const db = getDb(); const session = requireSession(db, request); verifyCsrf(request, session);
-    return jsonResponse({preferences: savePreferences(db, session.userId, preferencesSchema.strict().parse(await tutorBody(request)))});
+    const db = getDb(); const session = await requireSession(db, request); verifyCsrf(request, session);
+    return jsonResponse({preferences: await savePreferences(db, session.userId, preferencesSchema.strict().parse(await tutorBody(request)))});
   } catch (error) { return tutorError(error); }
 }

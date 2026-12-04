@@ -1,0 +1,17 @@
+# Netlify detects Next.js and applies its OpenNext-based adapter automatically;
+# no plugin needs to be listed here. Secrets (TURSO_AUTH_TOKEN, AUTH_SECRET, API
+# keys...) belong in Site configuration -> Environment variables, never here.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # onnxruntime-node (career tutor embeddings) would otherwise fetch extra
+  # binaries during npm install. The tutor is off in production and falls back
+  # to keyword search, so nothing here needs them.
+  ONNXRUNTIME_NODE_INSTALL = "skip"
+  ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
+  # Keep Next.js telemetry out of CI builds.
+  NEXT_TELEMETRY_DISABLED = "1"

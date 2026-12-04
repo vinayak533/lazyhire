@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { eq, lt } from "drizzle-orm";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { jobsCache } from "@/lib/db/schema";
 import { fetchEvanios } from "@/lib/sources/evanios";
 import { fetchInfopark } from "@/lib/sources/infopark";
@@ -68,7 +68,6 @@ const defaultAdapters: Record<JobSource, SourceAdapter> = {
   internshala: fetchInternshalaKerala,
   web: fetchWebDiscovery,
 };
-type Database = ReturnType<typeof openDatabase>["db"];
 
 const sourceDomains: Record<JobSource, string[]> = {
   technopark: ["technopark.in"],
@@ -339,7 +338,7 @@ export async function searchJobs(
   );
   const hash = queryHash(params, selectedSources);
   const start = now();
-  const row = db
+  const row = await db
     .select()
     .from(jobsCache)
     .where(eq(jobsCache.queryHash, hash))
@@ -501,11 +500,14 @@ export async function searchJobs(
   }
   let stored = true;
   try {
-    db.transaction((tx) => {
-      tx.delete(jobsCache)
-        .where(lt(jobsCache.fetchedAt, new Date(fetchedAt - CACHE_TTL_MS)))
-        .run();
-      tx.insert(jobsCache)
+    // db.batch runs both statements in one transaction (and one round trip
+    // to Turso), without the interactive-transaction API.
+    await db.batch([
+      db
+        .delete(jobsCache)
+        .where(lt(jobsCache.fetchedAt, new Date(fetchedAt - CACHE_TTL_MS))),
+      db
+        .insert(jobsCache)
         .values({
           queryHash: hash,
           location: params.location,
@@ -519,9 +521,8 @@ export async function searchJobs(
             fetchedAt: new Date(fetchedAt),
             location: params.location,
           },
-        })
-        .run();
-    });
+        }),
+    ]);
   } catch {
     // Still return valid jobs if the cache cannot be written; never leak database internals.
     stored = false;

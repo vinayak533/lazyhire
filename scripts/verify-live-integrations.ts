@@ -2,7 +2,7 @@ import { config } from "dotenv";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "@/lib/db/connection";
 import { aiJson, hasAiProvider } from "@/lib/ai/groq-client";
 import { searchJobs } from "@/lib/jobs/search";
@@ -37,9 +37,9 @@ function print(results: CheckResult[]) {
 async function verifyJobSources(): Promise<CheckResult> {
   const directory = mkdtempSync(join(tmpdir(), "orvio-live-"));
   const databasePath = join(directory, "live-smoke.sqlite");
-  const { db, sqlite } = openDatabase(databasePath);
+  const { db, client: sqlite } = openDatabase(databasePath);
   try {
-    migrate(db, { migrationsFolder: "./drizzle" });
+    await migrate(db, { migrationsFolder: "./drizzle" });
     const response = await searchJobs(
       { query: "react developer", location: "kochi" },
       { db, timeoutMs: 12_000 },

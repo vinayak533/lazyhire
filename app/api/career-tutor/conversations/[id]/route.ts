@@ -9,13 +9,13 @@ export const dynamic = "force-dynamic";
 type Context = {params: Promise<{id: string}>};
 export async function GET(request: Request, context: Context) {
   try {
-    const db = getDb(); const session = requireSession(db, request); const id = z.uuid().parse((await context.params).id);
-    return jsonResponse({conversationId: id, turns: history(db, session, id), preferences: getPreferences(db, session.userId)});
+    const db = getDb(); const session = await requireSession(db, request); const id = z.uuid().parse((await context.params).id);
+    return jsonResponse({conversationId: id, turns: await history(db, session, id), preferences: await getPreferences(db, session.userId)});
   } catch (error) { return tutorError(error); }
 }
 export async function DELETE(request: Request, context: Context) {
   try {
-    const db = getDb(); const session = requireSession(db, request); verifyCsrf(request, session);
-    deleteConversation(db, session, z.uuid().parse((await context.params).id)); return jsonResponse({ok: true});
+    const db = getDb(); const session = await requireSession(db, request); verifyCsrf(request, session);
+    await deleteConversation(db, session, z.uuid().parse((await context.params).id)); return jsonResponse({ok: true});
   } catch (error) { return tutorError(error); }
 }

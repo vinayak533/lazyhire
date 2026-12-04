@@ -37,14 +37,14 @@ const aiInsightSchema = z.object({
 export async function POST(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     const input = insightsRequestSchema.parse(
       JSON.parse(
         Buffer.from(await readLimitedBody(request, 350_000)).toString("utf8"),
       ),
     );
-    const brief = input.brief ?? loadCareerBrief(db, session.userId);
+    const brief = input.brief ?? await loadCareerBrief(db, session.userId);
     if (!brief) {
       return jsonResponse(
         {

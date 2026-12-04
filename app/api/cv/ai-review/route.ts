@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   let entered = false;
   const db = getDb();
   try {
-    const session = requireSession(db, request);
+    const session = await requireSession(db, request);
     verifyCsrf(request, session);
     const input = z
       .object({
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
-    const upload = db
+    const upload = await db
       .select()
       .from(cvUploads)
       .where(
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
         ]),
       )
       .digest("hex");
-    const cached = db
+    const cached = await db
       .select()
       .from(aiAnalysisCache)
       .where(
@@ -174,7 +174,7 @@ export async function POST(request: Request) {
     });
     circuit.success();
     entered = false;
-    db.insert(aiAnalysisCache)
+    await db.insert(aiAnalysisCache)
       .values({
         contentHash: hash,
         userId: session.userId,
@@ -186,7 +186,7 @@ export async function POST(request: Request) {
         set: { resultJson: encryptJson(review), createdAt: new Date() },
       })
       .run();
-    audit(db, request, "cv.ai_reviewed", session.userId, { cvId: upload.id });
+    await audit(db, request, "cv.ai_reviewed", session.userId, { cvId: upload.id });
     return jsonResponse({ review, cached: false });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED")

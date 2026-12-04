@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
-    return jsonResponse({ snapshot: buildCareerOsSnapshot(db, session.userId) });
+    const session = await requireSession(db, request);
+    return jsonResponse({ snapshot: await buildCareerOsSnapshot(db, session.userId) });
   } catch {
     return authError();
   }

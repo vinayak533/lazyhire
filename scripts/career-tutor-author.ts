@@ -2,7 +2,7 @@ import { config } from "dotenv";
 import { appendFileSync, mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { migrate } from "drizzle-orm/libsql/migrator";
 import { openDatabase } from "../lib/db/connection";
 import { aiJson, hasAiProvider, aiProviderLabel } from "../lib/ai/groq-client";
 import { sources } from "../knowledge/career/seed";
@@ -68,13 +68,13 @@ async function main() {
   if (!hasAiProvider()) throw new Error("No AI provider configured; authoring needs a working provider.");
   const target = Number(process.argv.find(arg => arg.startsWith("--target="))?.split("=")[1] ?? 4000);
   if (!Number.isInteger(target) || target < 1 || target > 4250) throw new Error("Choose a target between 1 and 4250.");
-  const {db, sqlite} = openDatabase();
-  migrate(db, {migrationsFolder: "./drizzle"});
+  const {db, client: sqlite} = openDatabase();
+  await migrate(db, {migrationsFolder: "./drizzle"});
   mkdirSync("knowledge/career", {recursive: true});
   mkdirSync("artifacts/career-tutor", {recursive: true});
   const output = "knowledge/career/expanded.jsonl";
-  if (existsSync(output)) importKnowledge(db, readFileSync(output, "utf8").trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)));
-  const existing = publishedEntries(db);
+  if (existsSync(output)) await importKnowledge(db, readFileSync(output, "utf8").trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)));
+  const existing = await publishedEntries(db);
   const knownQuestions = new Set(existing.map(item => normalize(item.entry.question)));
   let total = existing.length, attempts = 0, failures = 0;
   try {
@@ -112,8 +112,8 @@ async function main() {
         if (existing.some(item => item.vector && cosine(item.vector, vector) > 0.92)) continue;
         const id = `mentor-${createHash("sha256").update(normalize(candidate.question)).digest("hex").slice(0,16)}`;
         const entry: KnowledgeEntry = entrySchema.parse({id, ...candidate, sourceIds: undefined, category, subcategory: category, keywords: candidate.keywords, experience_level: ["all"], career_role: [], education_level: [], country_or_region: ["global"], sources: Object.values(sources).filter(source => candidate.sourceIds.includes(source.id)), youtube_resources: [], last_verified: new Date().toISOString(), confidence: 0.8, version: 1, status: "published", intent: intent(candidate.question), volatile: false, variants: {}, review: {method: "AI authoring followed by separate critical AI review and semantic duplicate screening", reviewer: aiProviderLabel(), notes: `${reviewed.reviews.find(review => review.index === index)?.reason ?? "Passed"} No independent human review. Advice only; resources are further reading, not proof of outcomes.`}});
-        importKnowledge(db, [entry]);
-        sqlite.prepare("UPDATE career_tutor_entries SET embedding_json = ?, embedding_model = ? WHERE id = ?").run(JSON.stringify(vector), embeddingModel, id);
+        await importKnowledge(db, [entry]);
+        (await sqlite.execute({sql: "UPDATE career_tutor_entries SET embedding_json = ?, embedding_model = ? WHERE id = ?", args: [JSON.stringify(vector), embeddingModel, id]}));
         appendFileSync(output, `${JSON.stringify(entry)}\n`, "utf8");
         existing.push({entry, vector, model: embeddingModel}); knownQuestions.add(normalize(entry.question)); total++; added++;
       }

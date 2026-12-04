@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { applications, careerBriefs } from "@/lib/db/schema";
 import { decryptJson, encryptJson, keyedHash } from "@/lib/security/crypto";
 import {
@@ -11,19 +11,18 @@ import {
 } from "./types";
 import { emptyCareerBrief } from "./defaults";
 
-type Database = ReturnType<typeof openDatabase>["db"];
 export function defaultCareerBrief(): CareerBrief {
   return emptyCareerBrief();
 }
 
-export function saveCareerBrief(
+export async function saveCareerBrief(
   db: Database,
   userId: string,
   input: unknown,
-): CareerBrief {
+): Promise<CareerBrief> {
   const brief = careerBriefSchema.parse(input);
   const now = new Date();
-  db.insert(careerBriefs)
+  await db.insert(careerBriefs)
     .values({
       id: userId,
       userId,
@@ -41,8 +40,8 @@ export function saveCareerBrief(
   return brief;
 }
 
-export function loadCareerBrief(db: Database, userId: string): CareerBrief | null {
-  const row = db
+export async function loadCareerBrief(db: Database, userId: string): Promise<CareerBrief | null> {
+  const row = await db
     .select()
     .from(careerBriefs)
     .where(and(eq(careerBriefs.id, userId), eq(careerBriefs.userId, userId)))
@@ -52,18 +51,19 @@ export function loadCareerBrief(db: Database, userId: string): CareerBrief | nul
   return parsed.success ? parsed.data : null;
 }
 
-export function listApplications(
+export async function listApplications(
   db: Database,
   userId: string,
   status?: ApplicationRecord["status"],
-): ApplicationRecord[] {
-  const rows = db
-    .select()
-    .from(applications)
-    .where(eq(applications.userId, userId))
-    .orderBy(desc(applications.updatedAt))
-    .all()
-    .filter((row) => !status || row.status === status);
+): Promise<ApplicationRecord[]> {
+  const rows = (
+    await db
+      .select()
+      .from(applications)
+      .where(eq(applications.userId, userId))
+      .orderBy(desc(applications.updatedAt))
+      .all()
+  ).filter((row) => !status || row.status === status);
   return rows
     .map((row) => {
       const record = applicationRecordSchema.safeParse({
@@ -81,15 +81,15 @@ export function listApplications(
     .filter((record): record is ApplicationRecord => Boolean(record));
 }
 
-export function upsertApplication(
+export async function upsertApplication(
   db: Database,
   userId: string,
   input: unknown,
-): ApplicationRecord {
+): Promise<ApplicationRecord> {
   const patch = applicationPatchSchema.parse(input);
   const now = new Date();
   const id = keyedHash(`${userId}:${patch.job.id}`);
-  const existing = db
+  const existing = await db
     .select()
     .from(applications)
     .where(and(eq(applications.userId, userId), eq(applications.jobId, patch.job.id)))
@@ -104,7 +104,7 @@ export function upsertApplication(
         ? (existing?.appliedAt ?? now)
         : existing?.appliedAt;
 
-  db.insert(applications)
+  await db.insert(applications)
     .values({
       id,
       userId,

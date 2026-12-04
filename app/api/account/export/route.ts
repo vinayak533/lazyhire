@@ -14,9 +14,10 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const db = getDb();
   try {
-    const session = requireSession(db, request);
-    const user = db.select().from(users).where(eq(users.id, session.userId)).get();
-    const cvs = db
+    const session = await requireSession(db, request);
+    const user = await db.select().from(users).where(eq(users.id, session.userId)).get();
+    const cvs = (
+      await db
       .select({
         id: cvUploads.id,
         filename: cvUploads.filename,
@@ -28,18 +29,19 @@ export async function GET(request: Request) {
       .from(cvUploads)
       .where(eq(cvUploads.userId, session.userId))
       .all()
-      .map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
-    const logs = db
+    ).map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+    const logs = (
+      await db
       .select()
       .from(auditLogs)
       .where(eq(auditLogs.userId, session.userId))
       .all()
-      .map((row) => ({
+    ).map((row) => ({
         action: row.action,
         metadata: JSON.parse(row.metadataJson),
         createdAt: row.createdAt.toISOString(),
       }));
-    audit(db, request, "account.exported", session.userId, {});
+    await audit(db, request, "account.exported", session.userId, {});
     return jsonResponse({
       account: user
         ? {
@@ -50,9 +52,9 @@ export async function GET(request: Request) {
             privacy: decryptJson(user.privacyJson),
           }
         : null,
-      careerBrief: loadCareerBrief(db, session.userId),
-      careerTutor: exportTutorData(db, session.userId),
-      applications: listApplications(db, session.userId),
+      careerBrief: await loadCareerBrief(db, session.userId),
+      careerTutor: await exportTutorData(db, session.userId),
+      applications: await listApplications(db, session.userId),
       cvUploads: cvs,
       auditLogs: logs,
     });

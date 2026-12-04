@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import {
   emailVerificationTokens,
   passwordResetTokens,
@@ -26,8 +26,6 @@ import {
   RateLimitError,
 } from "@/lib/security/rate-limit";
 import { downloadCookieName, sessionCookieName } from "./constants";
-
-type Database = ReturnType<typeof openDatabase>["db"];
 
 export { downloadCookieName, sessionCookieName };
 
@@ -112,12 +110,12 @@ export function sessionCookieOptions(expires: Date, request: Request) {
   };
 }
 
-function activeVerificationTokens(
+async function activeVerificationTokens(
   db: Database,
   userId: string,
   now = new Date(),
 ) {
-  return db
+  const rows = await db
     .select()
     .from(emailVerificationTokens)
     .where(
@@ -126,18 +124,19 @@ function activeVerificationTokens(
         isNull(emailVerificationTokens.usedAt),
       ),
     )
-    .all()
+    .all();
+  return rows
     .filter((row) => row.expiresAt > now)
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-export function createEmailVerificationToken(
+export async function createEmailVerificationToken(
   db: Database,
   request: Request,
   userId: string,
 ) {
   const now = new Date();
-  const latest = activeVerificationTokens(db, userId, now)[0];
+  const latest = (await activeVerificationTokens(db, userId, now))[0];
   if (
     latest &&
     latest.createdAt.getTime() + emailVerificationCooldownMs > now.getTime()
@@ -151,13 +150,13 @@ export function createEmailVerificationToken(
       ),
     );
   }
-  checkRateLimit(
+  await checkRateLimit(
     db,
     rateLimitKey(request, "email-verification-send", userId),
     5,
     60 * 60_000,
   );
-  db.update(emailVerificationTokens)
+  await db.update(emailVerificationTokens)
     .set({ usedAt: now })
     .where(
       and(
@@ -168,7 +167,7 @@ export function createEmailVerificationToken(
     .run();
   const token = randomToken();
   const expiresAt = new Date(now.getTime() + emailVerificationDurationMs);
-  db.insert(emailVerificationTokens)
+  await db.insert(emailVerificationTokens)
     .values({
       tokenHash: keyedHash(token),
       userId,
@@ -176,15 +175,15 @@ export function createEmailVerificationToken(
       expiresAt,
     })
     .run();
-  audit(db, request, "auth.email_verification_requested", userId, {});
+  await audit(db, request, "auth.email_verification_requested", userId, {});
   return { token, expiresAt };
 }
 
-export function createEmailVerificationForEmail(
+export async function createEmailVerificationForEmail(
   db: Database,
   request: Request,
   email: string,
-):
+): Promise<
   | {
       status: "sent";
       email: string;
@@ -193,15 +192,16 @@ export function createEmailVerificationForEmail(
       cooldownSeconds: number;
     }
   | { status: "already_verified"; email: string; cooldownSeconds: number }
-  | { status: "not_sent"; email: string; cooldownSeconds: number } {
+  | { status: "not_sent"; email: string; cooldownSeconds: number }
+> {
   const normalized = normalizeEmail(email);
-  checkRateLimit(
+  await checkRateLimit(
     db,
     rateLimitKey(request, "email-verification-resend", normalized),
     4,
     60 * 60_000,
   );
-  const user = db
+  const user = await db
     .select()
     .from(users)
     .where(eq(users.emailHash, keyedHash(normalized)))
@@ -214,7 +214,7 @@ export function createEmailVerificationForEmail(
       email: normalized,
       cooldownSeconds: 60,
     };
-  const verification = createEmailVerificationToken(db, request, user.id);
+  const verification = await createEmailVerificationToken(db, request, user.id);
   return {
     status: "sent",
     email: userEmail(user),
@@ -233,7 +233,7 @@ export async function registerUser(
   const email =
     typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
-  checkRateLimit(db, rateLimitKey(request, "register", email), 5, 15 * 60_000);
+  await checkRateLimit(db, rateLimitKey(request, "register", email), 5, 15 * 60_000);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new Error("Enter a valid email address.");
   if (password.length < 6)
@@ -242,7 +242,7 @@ export async function registerUser(
   const now = new Date();
   const userId = randomUUID();
   const emailHash = keyedHash(email);
-  const existing = db
+  const existing = await db
     .select()
     .from(users)
     .where(eq(users.emailHash, emailHash))
@@ -250,7 +250,7 @@ export async function registerUser(
   if (existing?.deletedAt) throw new Error("This account is not available.");
   if (existing) throw new Error("This email already has an account. Sign in instead.");
   if (!existing) {
-    db.insert(users)
+    await db.insert(users)
       .values({
         id: userId,
         emailHash,
@@ -263,8 +263,8 @@ export async function registerUser(
       })
       .run();
   }
-  const user = db.select().from(users).where(eq(users.id, userId)).get()!;
-  audit(db, request, "auth.register", user.id, {});
+  const user = (await db.select().from(users).where(eq(users.id, userId)).get())!;
+  await audit(db, request, "auth.register", user.id, {});
   return {
     userId: user.id,
     email: userEmail(user),
@@ -273,16 +273,17 @@ export async function registerUser(
   };
 }
 
-export function consumeEmailVerificationToken(
+export async function consumeEmailVerificationToken(
   db: Database,
   request: Request,
   token: string,
-):
+): Promise<
   | { status: "verified"; userId: string }
   | { status: "already_verified"; userId: string }
   | { status: "expired"; userId?: string }
-  | { status: "invalid" } {
-  checkRateLimit(
+  | { status: "invalid" }
+> {
+  await checkRateLimit(
     db,
     rateLimitKey(request, "verify-email", token.slice(0, 16)),
     5,
@@ -291,23 +292,23 @@ export function consumeEmailVerificationToken(
   if (!/^[A-Za-z0-9_-]{32,180}$/.test(token)) return { status: "invalid" };
   const tokenHash = keyedHash(token);
   const now = new Date();
-  const row = db
+  const row = await db
     .select()
     .from(emailVerificationTokens)
     .where(eq(emailVerificationTokens.tokenHash, tokenHash))
     .get();
   if (!row) return { status: "invalid" };
-  const user = db.select().from(users).where(eq(users.id, row.userId)).get();
+  const user = await db.select().from(users).where(eq(users.id, row.userId)).get();
   if (!user || user.deletedAt) return { status: "invalid" };
   if (user.emailVerifiedAt)
     return { status: "already_verified", userId: user.id };
   if (row.usedAt) return { status: "invalid" };
   if (row.expiresAt <= now) return { status: "expired", userId: row.userId };
-  db.update(emailVerificationTokens)
+  await db.update(emailVerificationTokens)
     .set({ usedAt: now })
     .where(eq(emailVerificationTokens.tokenHash, tokenHash))
     .run();
-  db.update(emailVerificationTokens)
+  await db.update(emailVerificationTokens)
     .set({ usedAt: now })
     .where(
       and(
@@ -316,20 +317,20 @@ export function consumeEmailVerificationToken(
       ),
     )
     .run();
-  db.update(users)
+  await db.update(users)
     .set({ emailVerifiedAt: now, updatedAt: now })
     .where(eq(users.id, row.userId))
     .run();
-  audit(db, request, "auth.email_verified", row.userId, {});
+  await audit(db, request, "auth.email_verified", row.userId, {});
   return { status: "verified", userId: row.userId };
 }
 
-export function verifyEmailToken(
+export async function verifyEmailToken(
   db: Database,
   request: Request,
   token: string,
 ) {
-  const result = consumeEmailVerificationToken(db, request, token);
+  const result = await consumeEmailVerificationToken(db, request, token);
   if (result.status === "verified") return result.userId;
   if (result.status === "already_verified")
     throw new AuthFlowError(
@@ -360,7 +361,7 @@ export async function createSession(
   const { ipHash, userAgentHash } = clientFingerprint(request);
   const expiresAt = new Date(now.getTime() + sessionDurationMs);
   const idleExpiresAt = new Date(now.getTime() + idleTimeoutMs);
-  db.insert(sessions)
+  await db.insert(sessions)
     .values({
       tokenHash: keyedHash(token),
       userId,
@@ -374,7 +375,7 @@ export async function createSession(
       expiresAt,
     })
     .run();
-  audit(db, request, "auth.session_created", userId, {});
+  await audit(db, request, "auth.session_created", userId, {});
   return { token, expiresAt };
 }
 
@@ -391,8 +392,8 @@ export async function authenticateUser(
   const email =
     typeof body.email === "string" ? normalizeEmail(body.email) : "";
   const password = typeof body.password === "string" ? body.password : "";
-  checkRateLimit(db, rateLimitKey(request, "login", email), 8, 15 * 60_000);
-  const row = db
+  await checkRateLimit(db, rateLimitKey(request, "login", email), 8, 15 * 60_000);
+  const row = await db
     .select()
     .from(users)
     .where(eq(users.emailHash, keyedHash(email)))
@@ -413,36 +414,36 @@ export async function authenticateUser(
       ? decryptText(row.mfaSecretCiphertext)
       : "";
     if (!secret || !verifyTotp(secret, code)) {
-      audit(db, request, "auth.mfa_failed", row.id, {});
+      await audit(db, request, "auth.mfa_failed", row.id, {});
       throw new MfaRequiredError("That code is not valid. Enter the current 6-digit code.");
     }
   }
-  audit(db, request, "auth.login", row.id, {});
+  await audit(db, request, "auth.login", row.id, {});
   return row.id;
 }
 
-export function getSession(db: Database, request: Request): AuthSession | null {
+export async function getSession(db: Database, request: Request): Promise<AuthSession | null> {
   const token = cookieValue(request, sessionCookieName);
   if (!token) return null;
   const tokenHash = keyedHash(token);
   const now = new Date();
-  const row = db
+  const row = await db
     .select()
     .from(sessions)
     .where(and(eq(sessions.tokenHash, tokenHash), isNull(sessions.revokedAt)))
     .get();
   if (!row || row.expiresAt <= now || row.idleExpiresAt <= now) {
     if (row)
-      db.update(sessions)
+      await db.update(sessions)
         .set({ revokedAt: now })
         .where(eq(sessions.tokenHash, tokenHash))
         .run();
     return null;
   }
-  const user = db.select().from(users).where(eq(users.id, row.userId)).get();
+  const user = await db.select().from(users).where(eq(users.id, row.userId)).get();
   if (!user || user.deletedAt) return null;
   const idleExpiresAt = new Date(now.getTime() + idleTimeoutMs);
-  db.update(sessions)
+  await db.update(sessions)
     .set({ lastSeenAt: now, idleExpiresAt })
     .where(eq(sessions.tokenHash, tokenHash))
     .run();
@@ -458,8 +459,8 @@ export function getSession(db: Database, request: Request): AuthSession | null {
   };
 }
 
-export function requireSession(db: Database, request: Request) {
-  const session = getSession(db, request);
+export async function requireSession(db: Database, request: Request) {
+  const session = await getSession(db, request);
   if (!session) throw new Error("AUTH_REQUIRED");
   return session;
 }
@@ -470,45 +471,45 @@ export function verifyCsrf(request: Request, session: AuthSession) {
     throw new Error("CSRF_INVALID");
 }
 
-export function revokeCurrentSession(
+export async function revokeCurrentSession(
   db: Database,
   request: Request,
   userId?: string,
 ) {
   const token = cookieValue(request, sessionCookieName);
   if (!token) return;
-  db.update(sessions)
+  await db.update(sessions)
     .set({ revokedAt: new Date() })
     .where(eq(sessions.tokenHash, keyedHash(token)))
     .run();
-  audit(db, request, "auth.logout", userId ?? null, {});
+  await audit(db, request, "auth.logout", userId ?? null, {});
 }
 
-export function revokeAllSessions(
+export async function revokeAllSessions(
   db: Database,
   request: Request,
   userId: string,
 ) {
-  db.update(sessions)
+  await db.update(sessions)
     .set({ revokedAt: new Date() })
     .where(eq(sessions.userId, userId))
     .run();
-  audit(db, request, "auth.logout_all", userId, {});
+  await audit(db, request, "auth.logout_all", userId, {});
 }
 
-export function createPasswordReset(
+export async function createPasswordReset(
   db: Database,
   request: Request,
   email: string,
 ) {
   const normalized = normalizeEmail(email);
-  checkRateLimit(
+  await checkRateLimit(
     db,
     rateLimitKey(request, "password-reset", normalized),
     4,
     60 * 60_000,
   );
-  const user = db
+  const user = await db
     .select()
     .from(users)
     .where(eq(users.emailHash, keyedHash(normalized)))
@@ -516,7 +517,7 @@ export function createPasswordReset(
   const token = randomToken();
   if (user && !user.deletedAt) {
     const now = new Date();
-    db.insert(passwordResetTokens)
+    await db.insert(passwordResetTokens)
       .values({
         tokenHash: keyedHash(token),
         userId: user.id,
@@ -524,24 +525,24 @@ export function createPasswordReset(
         expiresAt: new Date(now.getTime() + 15 * 60_000),
       })
       .run();
-    audit(db, request, "auth.password_reset_requested", user.id, {});
+    await audit(db, request, "auth.password_reset_requested", user.id, {});
   }
   return token;
 }
 
-export function createPasswordResetEmail(
+export async function createPasswordResetEmail(
   db: Database,
   request: Request,
   email: string,
-): { email: string; token: string; expiresAt: Date } | null {
+): Promise<{ email: string; token: string; expiresAt: Date } | null> {
   const normalized = normalizeEmail(email);
-  checkRateLimit(
+  await checkRateLimit(
     db,
     rateLimitKey(request, "password-reset", normalized),
     4,
     60 * 60_000,
   );
-  const user = db
+  const user = await db
     .select()
     .from(users)
     .where(eq(users.emailHash, keyedHash(normalized)))
@@ -550,7 +551,7 @@ export function createPasswordResetEmail(
   const token = randomToken();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 15 * 60_000);
-  db.insert(passwordResetTokens)
+  await db.insert(passwordResetTokens)
     .values({
       tokenHash: keyedHash(token),
       userId: user.id,
@@ -558,7 +559,7 @@ export function createPasswordResetEmail(
       expiresAt,
     })
     .run();
-  audit(db, request, "auth.password_reset_requested", user.id, {});
+  await audit(db, request, "auth.password_reset_requested", user.id, {});
   return { email: userEmail(user), token, expiresAt };
 }
 
@@ -568,13 +569,13 @@ export async function resetPassword(
   token: string,
   password: string,
 ) {
-  checkRateLimit(
+  await checkRateLimit(
     db,
     rateLimitKey(request, "password-reset-confirm"),
     8,
     15 * 60_000,
   );
-  const row = db
+  const row = await db
     .select()
     .from(passwordResetTokens)
     .where(
@@ -589,16 +590,16 @@ export async function resetPassword(
     throw new Error("This password-reset link is invalid or expired.");
   if (password.length < 12)
     throw new Error("Use a password with at least 12 characters.");
-  db.update(passwordResetTokens)
+  await db.update(passwordResetTokens)
     .set({ usedAt: now })
     .where(eq(passwordResetTokens.tokenHash, keyedHash(token)))
     .run();
-  db.update(users)
+  await db.update(users)
     .set({ passwordHash: await hashPassword(password), updatedAt: now })
     .where(eq(users.id, row.userId))
     .run();
-  revokeAllSessions(db, request, row.userId);
-  audit(db, request, "auth.password_changed", row.userId, {});
+  await revokeAllSessions(db, request, row.userId);
+  await audit(db, request, "auth.password_changed", row.userId, {});
 }
 
 export function generateTotpSecret() {
@@ -637,13 +638,13 @@ export function otpauthUri(secret: string, accountEmail: string) {
   return `otpauth://totp/${label}?secret=${authenticatorKey(secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }
 
-export function enableMfa(
+export async function enableMfa(
   db: Database,
   request: Request,
   userId: string,
   secret: string,
 ) {
-  db.update(users)
+  await db.update(users)
     .set({
       mfaEnabled: 1,
       mfaSecretCiphertext: encryptText(secret),
@@ -651,7 +652,7 @@ export function enableMfa(
     })
     .where(eq(users.id, userId))
     .run();
-  audit(db, request, "auth.mfa_enabled", userId, {});
+  await audit(db, request, "auth.mfa_enabled", userId, {});
 }
 
 export function verifyTotp(secret: string, code: string, now = Date.now()) {

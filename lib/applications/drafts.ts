@@ -15,7 +15,7 @@ import {
   hasAiProvider,
 } from "@/lib/ai/groq-client";
 import { plainText } from "@/lib/text/plain";
-import type { openDatabase } from "@/lib/db/connection";
+import type { Database } from "@/lib/db/connection";
 import { applicationDrafts } from "@/lib/db/schema";
 import type { NormalizedJob } from "@/lib/jobs/types";
 import {
@@ -27,7 +27,6 @@ import {
 } from "@/lib/security/crypto";
 import type { ReadableCvUpload } from "@/lib/cv/store";
 
-type Database = ReturnType<typeof openDatabase>["db"];
 
 export const APPLY_DRAFT_PROMPT_VERSION = `${PROMPT_VERSION}:apply-draft-v2`;
 const LOCAL_TEMPLATE = "Local template";
@@ -196,7 +195,7 @@ export async function generateApplicationDraft({
   cv: ReadableCvUpload;
 }): Promise<StoredApplicationDraft> {
   const applicationId = keyedHash(`${userId}:${job.id}`);
-  const cached = db
+  const cached = await db
     .select()
     .from(applicationDrafts)
     .where(
@@ -270,12 +269,12 @@ export async function generateApplicationDraft({
       const parsed = parseStoredDraft(cached, true);
       if (parsed) return parsed;
     }
-    db.delete(applicationDrafts).where(eq(applicationDrafts.id, cached.id)).run();
+    await db.delete(applicationDrafts).where(eq(applicationDrafts.id, cached.id)).run();
   }
 
   const now = new Date();
   const id = randomUUID();
-  db.insert(applicationDrafts)
+  await db.insert(applicationDrafts)
     .values({
       id,
       userId,

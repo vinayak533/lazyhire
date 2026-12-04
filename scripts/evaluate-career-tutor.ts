@@ -178,7 +178,7 @@ const mustRefuse: Array<[string, string | null]> = [
 
 async function main() {
   config({path: ".env.local", quiet: true});
-  const {db, sqlite} = openDatabase();
+  const {db, client: sqlite} = openDatabase();
   try {
     const results = [];
     for (const [question, expected] of [...cases, ...expandedCorpusCases, ...mustRefuse]) {

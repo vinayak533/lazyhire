@@ -14,6 +14,7 @@ export async function GET(request: Request) {
       id: session.userId,
       email: session.email,
       emailVerified: session.emailVerified,
+      mfaEnabled: session.mfaEnabled,
     },
     csrfToken: session.csrfToken,
     expiresAt: session.expiresAt.toISOString(),

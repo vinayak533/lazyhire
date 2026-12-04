@@ -2,6 +2,7 @@ import { getDb } from "@/lib/db";
 import {
   authenticateUser,
   createSession,
+  MfaRequiredError,
   sessionCookieName,
   sessionCookieOptions,
 } from "@/lib/auth/service";
@@ -30,6 +31,11 @@ export async function POST(request: Request) {
       return jsonResponse(
         { error: { code: "RATE_LIMITED", message: "Too many attempts. Try again later." } },
         { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+      );
+    if (error instanceof MfaRequiredError)
+      return jsonResponse(
+        { error: { code: "MFA_REQUIRED", message: error.message } },
+        { status: 401 },
       );
     return jsonResponse(
       {

@@ -143,7 +143,7 @@ function verificationAction(input: VerificationEmailInput): ActionEmailInput {
     subject: "Verify your LazyHire email",
     eyebrow: "LazyHire verification",
     heading: "Verify your email address",
-    body: "Confirm this email address to open your private Career OS workspace.",
+    body: "Confirm this email address to open your private LazyHire workspace.",
     cta: "Verify email",
     fallback: "If the button does not work, paste this link into your browser:",
   };

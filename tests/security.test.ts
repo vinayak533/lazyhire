@@ -13,8 +13,12 @@ import {
   authenticateUser,
   createPasswordReset,
   createSession,
+  enableMfa,
+  generateTotpSecret,
   getSession,
+  MfaRequiredError,
   registerUser,
+  totp,
   resetPassword,
   revokeAllSessions,
   sessionCookieName,
@@ -67,6 +71,35 @@ async function verifiedUser(email: string) {
   const userId = registered.userId;
   return { db, sqlite, userId };
 }
+
+test("an account with MFA on cannot sign in with the password alone", async () => {
+  const { db, sqlite, userId } = await verifiedUser("auth-mfa@example.test");
+  try {
+    const secret = generateTotpSecret();
+    enableMfa(db, req(), userId, secret);
+    const email = "auth-mfa@example.test";
+    const step = Math.floor(Date.now() / 30_000);
+    // No code: the password matched, so the account asks for its second factor.
+    await assert.rejects(authenticateUser(db, req(), { email, password }), MfaRequiredError);
+    // A wrong or malformed code is refused the same way.
+    const wrong = totp(secret, step + 5);
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: wrong }), MfaRequiredError);
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: "12ab56" }), MfaRequiredError);
+    // A wrong password with a valid code never reaches the MFA step.
+    await assert.rejects(
+      authenticateUser(db, req(), { email, password: "wrong password", mfaCode: totp(secret, step) }),
+      (error: unknown) => !(error instanceof MfaRequiredError),
+    );
+    // Password plus the current code signs in, spaces from copy-paste included.
+    const code = totp(secret, step);
+    assert.equal(await authenticateUser(db, req(), { email, password, mfaCode: `${code.slice(0, 3)} ${code.slice(3)}` }), userId);
+    // A flagged account whose secret is missing fails closed.
+    db.update(users).set({ mfaSecretCiphertext: null }).where(eq(users.id, userId)).run();
+    await assert.rejects(authenticateUser(db, req(), { email, password, mfaCode: code }), MfaRequiredError);
+  } finally {
+    sqlite.close();
+  }
+});
 
 test("auth hashes passwords, signs in with email and password, issues CSRF-protected sessions and expires idle sessions", async () => {
   const { db, sqlite, userId } = await verifiedUser("auth-a@example.test");
@@ -349,4 +382,56 @@ test("the CSP carries a per-request script nonce and private pages redirect when
   const signedIn = call("/cv", `${sessionCookieName}=a-session-token`);
   assert.equal(signedIn.status, 200);
   assert.match(signedIn.headers.get("cache-control") ?? "", /no-store/);
+});
+
+test("authenticator apps receive a base32 key that reproduces the server's codes", async () => {
+  const { authenticatorKey, otpauthUri, totp } = await import("../lib/auth/service");
+  // RFC 6238 Appendix B: ASCII "12345678901234567890", T = 59s -> 94287082.
+  const secret = "12345678901234567890";
+  assert.equal(authenticatorKey(secret), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+  assert.equal(totp(secret, Math.floor(59 / 30)), "287082");
+  const uri = otpauthUri(secret, "person@example.com");
+  assert.match(uri, /^otpauth:\/\/totp\/LazyHire%3Aperson%40example\.com\?/);
+  assert.match(uri, /secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ/);
+});
+
+test("production refuses public placeholder or fallback encryption keys", async () => {
+  const { encryptText } = await import("../lib/security/crypto");
+  const env = process.env as Record<string, string | undefined>;
+  const saved = { NODE_ENV: env.NODE_ENV, DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY, AUTH_SECRET: env.AUTH_SECRET };
+  try {
+    env.NODE_ENV = "production";
+    delete env.AUTH_SECRET;
+    env.DATA_ENCRYPTION_KEY = "replace_with_32_plus_random_chars";
+    assert.throws(() => encryptText("x"), /private random value/);
+    delete env.DATA_ENCRYPTION_KEY;
+    assert.throws(() => encryptText("x"), /private random value/);
+    env.DATA_ENCRYPTION_KEY = "k".repeat(16) + "Zq9!vT2#mW8$pL4@";
+    assert.ok(encryptText("x"));
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    }
+  }
+});
+
+test("Career OS and its tutor stay hidden unless the flag turns them on", () => {
+  const call = (pathname: string) =>
+    proxy(
+      new NextRequest(
+        new Request(`https://lazyhire.test${pathname}`, {
+          headers: { cookie: `${sessionCookieName}=signed-in` },
+        }),
+      ),
+    );
+
+  const page = call("/career-os");
+  assert.equal(page.status, 307);
+  assert.equal(new URL(page.headers.get("location") ?? "").pathname, "/");
+  for (const api of ["/api/career-os", "/api/career-tutor/messages"])
+    assert.equal(call(api).status, 404, api);
+  // Neighbouring routes are untouched.
+  assert.equal(call("/cv").status, 200);
+  assert.equal(call("/career-osx").status, 200);
 });

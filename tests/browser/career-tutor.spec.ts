@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { docxFixture } from "../fixtures";
 
+// Career OS (and the tutor it hosts) is hidden unless NEXT_PUBLIC_CAREER_OS=true.
+test.skip(process.env.NEXT_PUBLIC_CAREER_OS !== "true", "Career OS is hidden");
+
 async function signUp(page: Page) {
   await page.goto("/signup");
   await page.getByLabel("Email").fill(`tutor-${Date.now()}@example.test`);

@@ -15,7 +15,9 @@
     --muted: 220 28% 16%;
     --muted-foreground: 216 16% 66%;
     --accent: 217 64% 16%;
-    --destructive: 4 76% 58%;
+    --destructive: 4 82% 62%;
+    --success: 152 58% 48%;
+    --warning: 38 92% 56%;
     --border: 219 31% 18%;
     --input: 219 24% 28%;
     --ring: 39 100% 57%;
@@ -29,18 +31,13 @@
   }
   body {
     @apply bg-background font-sans text-sm font-normal text-foreground antialiased;
+    /* A single soft light source at the top. Content, not decoration, carries the page. */
     background-image:
-      radial-gradient(circle at 12% -10%, hsl(217 92% 36% / 0.22), transparent 34%),
-      radial-gradient(circle at 88% 0%, hsl(32 100% 50% / 0.12), transparent 28%),
-      linear-gradient(180deg, hsl(223 58% 6%) 0%, hsl(var(--background)) 44%),
-      linear-gradient(hsl(218 38% 22% / 0.28) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(218 38% 22% / 0.2) 1px, transparent 1px);
-    background-size:
-      auto,
-      auto,
-      auto,
-      44px 44px,
-      44px 44px;
+      radial-gradient(ellipse 80% 50% at 50% -20%, hsl(217 80% 40% / 0.16), transparent 70%),
+      linear-gradient(180deg, hsl(223 50% 6%) 0%, hsl(var(--background)) 40%);
+    background-attachment: fixed;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    text-rendering: optimizeLegibility;
   }
   h1,
   h2,

@@ -538,8 +538,10 @@ test("application draft generation uses the latest readable CV and stores encryp
   migrate(db, { migrationsFolder: "./drizzle" });
   const previousDeepSeek = process.env.DEEPSEEK_API_KEY;
   const previousGroq = process.env.GROQ_API_KEY;
+  const previousOpenRouter = process.env.OPENROUTER_API_KEY;
   delete process.env.DEEPSEEK_API_KEY;
   delete process.env.GROQ_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
   const userId = "draft-user";
   const parsed = {
     text: sampleCv,
@@ -612,6 +614,8 @@ test("application draft generation uses the latest readable CV and stores encryp
     else process.env.DEEPSEEK_API_KEY = previousDeepSeek;
     if (previousGroq === undefined) delete process.env.GROQ_API_KEY;
     else process.env.GROQ_API_KEY = previousGroq;
+    if (previousOpenRouter !== undefined)
+      process.env.OPENROUTER_API_KEY = previousOpenRouter;
     sqlite.close();
   }
 });
@@ -743,6 +747,8 @@ test("partial success and complete failures return diagnostics without caching",
       adapters: { technopark: success, indeed: fail, infopark: never },
       sources: ["technopark", "indeed", "infopark"] as const,
       timeoutMs: 25,
+      // The fixture job is dated September 2026; pin the clock so it is not aged out.
+      now: () => Date.parse("2026-09-05T00:00:00Z"),
     });
     assert.equal(result.jobs.length, 1);
     assert.ok(result.partial);
@@ -857,7 +863,8 @@ test("Groq retries once and safely rejects malformed JSON", async () => {
         return new Response("No", { status: 401 });
       }) as typeof fetch),
     );
-    assert.equal(calls, 2);
+    // A rejected key cannot succeed on a retry, so it is not repeated.
+    assert.equal(calls, 1);
   } finally {
     if (before === undefined) delete process.env.GROQ_API_KEY;
     else process.env.GROQ_API_KEY = before;
@@ -1085,4 +1092,56 @@ test("provider schemas drop bounds and generated payloads are clamped back into 
   // The change with the empty original is dropped, the usable one is kept.
   assert.equal(normalized.changes.length, 1);
   assert.equal(normalized.changes[0].section, "Skills");
+});
+
+test("OpenRouter takes over when Groq is rate limited and labels the answer", async () => {
+  const names = ["AI_PROVIDER", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "OPENROUTER_MODELS"] as const;
+  const saved = names.map((name) => [name, process.env[name]] as const);
+  process.env.AI_PROVIDER = "groq";
+  delete process.env.DEEPSEEK_API_KEY;
+  delete process.env.OPENROUTER_MODELS;
+  process.env.GROQ_API_KEY = "groq-test-key";
+  process.env.OPENROUTER_API_KEY = "openrouter-test-key";
+  const urls: string[] = [];
+  let openRouterBody: Record<string, unknown> = {};
+  try {
+    const { aiJsonDetailed, OPENROUTER_DEFAULT_MODELS } = await import("../lib/ai/groq-client");
+    const result = await aiJsonDetailed(
+      {
+        messages: [{ role: "system", content: "Return JSON." }],
+        response_format: { type: "json_schema", json_schema: { schema: { type: "object" } } },
+      },
+      (async (url, init) => {
+        urls.push(String(url));
+        if (String(url).includes("groq.com"))
+          return new Response("slow down", { status: 429, headers: { "retry-after": "0.01" } });
+        openRouterBody = JSON.parse(String(init?.body));
+        return Response.json({
+          model: OPENROUTER_DEFAULT_MODELS[0],
+          choices: [{ message: { content: '```json\n{"ok":true}\n```' }, finish_reason: "stop" }],
+        });
+      }) as typeof fetch,
+      { attemptsPerProvider: 1 },
+    );
+    assert.deepEqual(result.data, { ok: true });
+    assert.match(urls[0], /groq\.com/);
+    assert.match(urls[1], /openrouter\.ai/);
+    assert.equal(openRouterBody.model, OPENROUTER_DEFAULT_MODELS[0]);
+    assert.deepEqual(openRouterBody.models, OPENROUTER_DEFAULT_MODELS);
+    assert.equal(openRouterBody.reasoning_effort, undefined);
+    assert.match(result.providerLabel, /^OpenRouter /);
+  } finally {
+    saved.forEach(([name, value]) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
+  }
+});
+
+test("plainText strips emoji, decorative symbols and em dashes", async () => {
+  const { plainText } = await import("../lib/text/plain");
+  assert.equal(
+    plainText("Great fit — React ✨ and APIs ✓ 2020–2024"),
+    "Great fit, React and APIs 2020-2024",
+  );
 });

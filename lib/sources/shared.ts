@@ -275,7 +275,11 @@ export function createJob(
   fields: Pick<NormalizedJob, "title" | "company"> & Partial<NormalizedJob>,
 ): NormalizedJob {
   const title = plainText(fields.title).replace(/\s+/g, " ");
-  const company = plainText(fields.company).replace(/\s+/g, " ");
+  const rawCompany = plainText(fields.company).replace(/\s+/g, " ").trim();
+  // Page chrome (skip links, nav labels) sometimes lands in the company slot.
+  const company = /^(skip to\b|main content$|menu$|home$|navigation$)/i.test(rawCompany)
+    ? "Not specified"
+    : rawCompany;
   const description = plainText(fields.description ?? "");
   const sourceUrl = safeUrl(fields.sourceUrl);
   return {

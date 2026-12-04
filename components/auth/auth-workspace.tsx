@@ -8,6 +8,7 @@ import {
   EyeOff,
   LockKeyhole,
   Mail,
+  ShieldCheck,
 } from "lucide-react";
 import { LazyHireLoginLogo } from "@/components/brand/lazyhire-logo";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,9 @@ export function AuthWorkspace({ mode }: { mode: "login" | "signup" }) {
   const [cooldown, setCooldown] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Set once the server says this account needs an authenticator code.
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
 
   useEffect(() => {
     const timer = window.setTimeout(() => setHydrated(true), 0);
@@ -51,11 +55,17 @@ export function AuthWorkspace({ mode }: { mode: "login" | "signup" }) {
           headers: { "Content-Type": "application/json" },
           cache: "no-store",
           credentials: "same-origin",
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify(
+            mfaStep ? { email, password, mfaCode } : { email, password },
+          ),
         },
       );
       const body = await response.json();
       if (!response.ok) {
+        if (body.error?.code === "MFA_REQUIRED") {
+          setMfaStep(true);
+          setMfaCode("");
+        }
         const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
         if (body.error?.code === "RATE_LIMITED" && retryAfter > 0)
           setCooldown(retryAfter);
@@ -109,7 +119,10 @@ export function AuthWorkspace({ mode }: { mode: "login" | "signup" }) {
                   autoComplete="email"
                   className="pl-9"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setMfaStep(false);
+                  }}
                   disabled={busy || !hydrated}
                   required
                 />
@@ -132,7 +145,10 @@ export function AuthWorkspace({ mode }: { mode: "login" | "signup" }) {
                   }
                   className="pl-9 pr-11"
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setMfaStep(false);
+                  }}
                   disabled={busy || !hydrated}
                   minLength={6}
                   required
@@ -153,6 +169,34 @@ export function AuthWorkspace({ mode }: { mode: "login" | "signup" }) {
                 </button>
               </div>
             </div>
+            {mode === "login" && mfaStep && (
+              <div>
+                <label
+                  className="mb-1.5 block text-xs font-semibold"
+                  htmlFor="mfa-code"
+                >
+                  Authentication code
+                </label>
+                <div className="relative">
+                  <ShieldCheck className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
+                  <Input
+                    id="mfa-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    className="pl-9 tracking-[0.3em]"
+                    value={mfaCode}
+                    onChange={(event) =>
+                      setMfaCode(event.target.value.replace(/\D/g, ""))
+                    }
+                    disabled={busy || !hydrated}
+                    autoFocus
+                    required
+                  />
+                </div>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-sm leading-6 text-destructive">
                 {error}

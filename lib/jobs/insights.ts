@@ -81,7 +81,12 @@ function warningSignals(job: NormalizedJob): string[] {
   const warnings: string[] = [];
   if (job.closingDate && Date.parse(job.closingDate) + 86_400_000 < Date.now())
     warnings.push("Expired listing");
-  if (/\b(pay|fee|deposit|registration charge|training fee)\b/.test(text))
+  // "Competitive pay" is not a scam signal; a fee the candidate must pay is.
+  if (
+    /\b(registration (fee|charge)|training fee|joining fee|processing fee|security deposit|refundable deposit|pay (a|an|the) (fee|deposit))\b/.test(
+      text,
+    )
+  )
     warnings.push("Payment request mentioned");
   if (/\bwhatsapp only|telegram|work from home.+deposit|urgent joining fee\b/.test(text))
     warnings.push("Verify before sharing personal details");

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { sessionCookieName } from "@/lib/auth/constants";
+import { CAREER_OS_ENABLED, isCareerOsPath } from "@/lib/features";
 
 /** Pages that need a signed-in session; everything else is reachable signed out. */
 const privatePaths = new Set(["/", "/career-os", "/cv", "/account"]);
@@ -45,6 +46,18 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const nonce = crypto.randomUUID().replace(/-/g, "");
   const policy = contentSecurityPolicy(nonce);
+
+  // Career OS is hidden: its page goes back to job search and its APIs do not exist.
+  if (!CAREER_OS_ENABLED && isCareerOsPath(pathname)) {
+    const hidden = pathname.startsWith("/api/")
+      ? NextResponse.json(
+          { error: { code: "NOT_FOUND", message: "Not found." } },
+          { status: 404 },
+        )
+      : NextResponse.redirect(new URL("/", request.url));
+    hidden.headers.set("Content-Security-Policy", policy);
+    return hidden;
+  }
 
   if (privatePaths.has(pathname)) {
     const hasSession = Boolean(request.cookies.get(sessionCookieName)?.value);

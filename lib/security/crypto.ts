@@ -8,11 +8,20 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
+/** Values copied from .env.local.example or the dev fallbacks below. */
+const PLACEHOLDER_SECRET = /^(replace_|your_|changeme|dev-only-)/i;
+
 function secret(name: string, fallback: string): Buffer {
-  const value = process.env[name] ?? process.env.AUTH_SECRET ?? fallback;
-  if (process.env.NODE_ENV === "production" && value.length < 32)
-    throw new Error(`${name} must be set to at least 32 characters.`);
-  return createHash("sha256").update(value).digest();
+  const configured = process.env[name]?.trim() || process.env.AUTH_SECRET?.trim();
+  if (process.env.NODE_ENV === "production") {
+    // The dev fallback and the example placeholders are public (they are in
+    // this repository), so production must never encrypt with them.
+    if (!configured || configured.length < 32 || PLACEHOLDER_SECRET.test(configured))
+      throw new Error(
+        `${name} must be set to a private random value of at least 32 characters.`,
+      );
+  }
+  return createHash("sha256").update(configured || fallback).digest();
 }
 
 const encryptionKey = () =>

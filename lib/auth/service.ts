@@ -41,6 +41,7 @@ export interface AuthSession {
   userId: string;
   email: string;
   emailVerified: boolean;
+  mfaEnabled: boolean;
   csrfToken: string;
   expiresAt: Date;
   idleExpiresAt: Date;
@@ -92,6 +93,13 @@ function cookieValue(request: Request, name: string) {
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${name}=`))
     ?.slice(name.length + 1);
+}
+
+/** The password was right; the account also needs its authenticator code. */
+export class MfaRequiredError extends Error {
+  constructor(message = "Enter the 6-digit code from your authenticator app.") {
+    super(message);
+  }
 }
 
 export function sessionCookieOptions(expires: Date, request: Request) {
@@ -394,6 +402,21 @@ export async function authenticateUser(
       ? await verifyPassword(password, row.passwordHash)
       : false;
   if (!valid || !row) throw new Error("Invalid email or password.");
+  // The password alone is not enough once MFA is on. This runs only after the
+  // password matched, so "MFA required" never tells a guesser anything new.
+  if (row.mfaEnabled === 1) {
+    const code =
+      typeof body.mfaCode === "string" ? body.mfaCode.replace(/\s/g, "") : "";
+    if (!code) throw new MfaRequiredError();
+    // A flagged account with no stored secret cannot be verified: fail closed.
+    const secret = row.mfaSecretCiphertext
+      ? decryptText(row.mfaSecretCiphertext)
+      : "";
+    if (!secret || !verifyTotp(secret, code)) {
+      audit(db, request, "auth.mfa_failed", row.id, {});
+      throw new MfaRequiredError("That code is not valid. Enter the current 6-digit code.");
+    }
+  }
   audit(db, request, "auth.login", row.id, {});
   return row.id;
 }
@@ -428,6 +451,7 @@ export function getSession(db: Database, request: Request): AuthSession | null {
     userId: row.userId,
     email: decryptText(user.emailCiphertext),
     emailVerified: Boolean(user.emailVerifiedAt),
+    mfaEnabled: user.mfaEnabled === 1,
     csrfToken: decryptText(row.csrfTokenCiphertext),
     expiresAt: row.expiresAt,
     idleExpiresAt,
@@ -579,6 +603,38 @@ export async function resetPassword(
 
 export function generateTotpSecret() {
   return randomToken(20);
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+export function base32Encode(bytes: Buffer) {
+  let bits = 0;
+  let value = 0;
+  let output = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return output;
+}
+
+/**
+ * The key an authenticator app needs. totp() uses the secret string's UTF-8
+ * bytes as the HMAC key, so the app receives exactly those bytes in base32.
+ */
+export function authenticatorKey(secret: string) {
+  return base32Encode(Buffer.from(secret));
+}
+
+export function otpauthUri(secret: string, accountEmail: string) {
+  const issuer = "LazyHire";
+  const label = encodeURIComponent(`${issuer}:${accountEmail}`);
+  return `otpauth://totp/${label}?secret=${authenticatorKey(secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }
 
 export function enableMfa(

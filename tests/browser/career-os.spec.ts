@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 const password = "StrongPass123!";
 
+// Career OS (and the tutor it hosts) is hidden unless NEXT_PUBLIC_CAREER_OS=true.
+test.skip(process.env.NEXT_PUBLIC_CAREER_OS !== "true", "Career OS is hidden");
+
 async function signUp(page: import("@playwright/test").Page, email: string) {
   await page.goto("/signup");
   await page.getByLabel("Email").fill(email);

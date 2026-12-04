@@ -1,14 +1,67 @@
 "use client";
 
 import type { MouseEvent } from "react";
-import { ArrowUpRight, Building2, Clock3, ExternalLink, Globe, Mail, MapPin, Send } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Building2, CalendarCheck, Clock3, ExternalLink, Globe, Mail, MapPin, Send } from "lucide-react";
 import type { NormalizedJob } from "@/lib/jobs/types";
 import { companyWebsite } from "@/lib/jobs/validate";
-import { postedLabel } from "@/lib/jobs/posted";
+import { postedLabel, publishedStatus } from "@/lib/jobs/posted";
+import { gmailComposeUrl } from "@/lib/jobs/compose";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 export { postedLabel };
+
+/** Gmail compose link for a listing's application address. */
+export function applicationEmailHref(job: NormalizedJob) {
+  return gmailComposeUrl({
+    to: job.applicationEmail,
+    subject: `Application for ${job.title}`,
+  });
+}
+
+/**
+ * When the job was published. Unverified, stale or past-deadline listings are
+ * called out in red so nobody spends an application on a closed role.
+ */
+export function PublishedNotice({
+  job,
+  className,
+}: {
+  job: NormalizedJob;
+  className?: string;
+}) {
+  const status = publishedStatus(job);
+  if (status.tone !== "warning")
+    return (
+      <p
+        className={cn(
+          "inline-flex items-center gap-1.5 text-xs",
+          status.tone === "fresh"
+            ? "font-semibold text-foreground"
+            : "text-muted-foreground",
+          className,
+        )}
+      >
+        <CalendarCheck className="size-3.5 text-primary" aria-hidden="true" />
+        {status.label}
+      </p>
+    );
+  return (
+    <div
+      role="note"
+      className={cn(
+        "flex gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive",
+        className,
+      )}
+    >
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <p>
+        <span className="font-semibold">{status.label}.</span> {status.detail}
+      </p>
+    </div>
+  );
+}
 
 /**
  * Badge text for where a job came from. Direct sources keep their own names;
@@ -61,7 +114,9 @@ export function ApplicationActions({
       {job.applicationEmail && (
         <Button asChild variant="secondary" size="sm">
           <a
-            href={`mailto:${job.applicationEmail}`}
+            href={applicationEmailHref(job)}
+            target="_blank"
+            rel="noopener noreferrer"
             title={job.applicationEmail}
           >
             <Mail />
@@ -211,7 +266,9 @@ export function JobCard({
       </div>
       {job.applicationEmail && (
         <a
-          href={`mailto:${job.applicationEmail}`}
+          href={applicationEmailHref(job)}
+            target="_blank"
+            rel="noopener noreferrer"
           className="mt-3 inline-block max-w-full break-all rounded-sm text-xs text-muted-foreground hover:text-primary"
         >
           {job.applicationEmail}

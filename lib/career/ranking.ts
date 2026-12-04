@@ -116,11 +116,11 @@ function fitAssessment(job: NormalizedJob, brief: CareerBrief) {
   };
 }
 
-function daysOld(job: NormalizedJob): number {
+function daysOld(job: NormalizedJob, now = Date.now()): number {
   if (!job.datePosted) return 120;
   const timestamp = Date.parse(job.datePosted);
   if (!Number.isFinite(timestamp)) return 120;
-  return Math.max(0, Math.floor((Date.now() - timestamp) / 86_400_000));
+  return Math.max(0, Math.floor((now - timestamp) / 86_400_000));
 }
 
 function directApplyScore(job: NormalizedJob): number {
@@ -202,6 +202,7 @@ function goalScore(
   job: NormalizedJob,
   brief: CareerBrief,
   profileText: string,
+  now = Date.now(),
 ): number {
   const insight = jobInsight(job, profileText);
   const assessment = fitAssessment(job, brief);
@@ -220,7 +221,7 @@ function goalScore(
       relevance +
       directApplyScore(job) * 2 +
       sourceQuality(job) +
-      freshnessScore(job) -
+      freshnessScore(job, now) -
       warningPenalty -
       assessment.penalty
     );
@@ -241,7 +242,7 @@ function goalScore(
     base +
     relevance +
     sourceQuality(job) +
-    freshnessScore(job) +
+    freshnessScore(job, now) +
     directApplyScore(job) +
     cityFit(job, brief) +
     duplicateBoost -
@@ -254,6 +255,8 @@ export function rankJobs(
   jobs: NormalizedJob[],
   brief: CareerBrief,
   profileText = "",
+  /** Injectable clock so freshness ranking is deterministic in tests. */
+  now = Date.now(),
 ): RankedJob[] {
   const combinedProfile = [
     brief.role,
@@ -277,7 +280,7 @@ export function rankJobs(
               : clampScore(insight.score - assessment.penalty * 0.7),
           warnings: unique([...insight.warnings, ...assessment.warnings]),
         },
-        rankScore: Math.round(goalScore(job, brief, combinedProfile)),
+        rankScore: Math.round(goalScore(job, brief, combinedProfile, now)),
       };
     })
     .sort((a, b) => {
@@ -285,7 +288,7 @@ export function rankJobs(
       if (b.insight.matchedSkills.length !== a.insight.matchedSkills.length) {
         return b.insight.matchedSkills.length - a.insight.matchedSkills.length;
       }
-      return daysOld(a.job) - daysOld(b.job);
+      return daysOld(a.job, now) - daysOld(b.job, now);
     });
 }
 

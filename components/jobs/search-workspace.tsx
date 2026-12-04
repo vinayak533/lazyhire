@@ -14,7 +14,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bookmark,
-  Bot,
+  MessagesSquare,
   BriefcaseBusiness,
   Check,
   ChevronLeft,
@@ -22,10 +22,11 @@ import {
   CircleDashed,
   Columns3,
   Mail,
+  MapPin,
   SearchX,
   Send,
   ShieldCheck,
-  Sparkles,
+  Lightbulb,
   Target,
   X,
 } from "lucide-react";
@@ -38,7 +39,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   ApplyDraftDialog,
   type ApplyDraft,
+  type DraftMessage,
 } from "@/components/applications/apply-draft-dialog";
+import { gmailComposeUrl, openGmail } from "@/lib/jobs/compose";
 import { emptyCareerBrief } from "@/lib/career/defaults";
 import { rankJobs, sortRanked, suggestedSkills } from "@/lib/career/ranking";
 import { secureFetch } from "@/lib/client-security";
@@ -55,8 +58,11 @@ import type { SearchResponse } from "@/lib/jobs/search";
 import { sourceIds, sourceLabels, type JobSource } from "@/lib/jobs/types";
 import type { NormalizedJob } from "@/lib/jobs/types";
 import { companyWebsite } from "@/lib/jobs/validate";
-import { freshnessTier } from "@/lib/jobs/posted";
-import { postedLabel, sourceBadges } from "./job-card";
+import {
+  applicationEmailHref,
+  PublishedNotice,
+  sourceBadges,
+} from "./job-card";
 import { JobDetail } from "./job-detail";
 
 const statusLabels: Record<ApplicationStatus, string> = {
@@ -228,7 +234,8 @@ export function SearchWorkspace() {
   const [draftMarking, setDraftMarking] = useState(false);
   const [view, setView] = useState<"brief" | "matches" | "pipeline">("brief");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [sortOrder, setSortOrder] = useState<"newest" | "fit">("newest");
+  // Relevance first: newest-first surfaced unrelated roles above strong matches.
+  const [sortOrder, setSortOrder] = useState<"newest" | "fit">("fit");
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "all">(
     "all",
   );
@@ -511,11 +518,10 @@ export function SearchWorkspace() {
     }
   }
 
-  async function copyDraft() {
-    if (!draft) return;
+  async function copyDraft(message: DraftMessage) {
     try {
       await navigator.clipboard.writeText(
-        `Subject: ${draft.subject}\n\n${draft.body}`,
+        `Subject: ${message.subject}\n\n${message.body}`,
       );
       setDraftCopied(true);
       window.setTimeout(() => setDraftCopied(false), 1800);
@@ -524,14 +530,24 @@ export function SearchWorkspace() {
     }
   }
 
-  function openDraftDestination() {
-    if (!draft || !draftJob) return;
-    if (draft.recipientEmail) {
-      window.location.href = `mailto:${encodeURIComponent(draft.recipientEmail)}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
-      return;
-    }
-    const url = draftJob.applyUrl ?? draftJob.sourceUrl;
+  function openDraftInGmail(message: DraftMessage) {
+    if (!draft) return;
+    // Keep a clipboard copy too: if Gmail trims a very long URL, nothing is lost.
+    void navigator.clipboard
+      ?.writeText(`Subject: ${message.subject}\n\n${message.body}`)
+      .catch(() => undefined);
+    openGmail({ to: draft.recipientEmail, ...message });
+  }
+
+  function openDraftApplyPage() {
+    const url = draftJob?.applyUrl ?? draftJob?.sourceUrl;
     if (url) window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  /** The detail view is a native modal in the top layer; close it so the draft is visible. */
+  function draftFromDetail(job: NormalizedJob) {
+    setSelected(null);
+    void draftApplication(job);
   }
 
   async function markDraftApplied() {
@@ -601,7 +617,7 @@ export function SearchWorkspace() {
             onClick={() => setView("matches")}
             disabled={!hydrated || (!data && !loading)}
           >
-            <Sparkles />
+            <Lightbulb />
             Top Matches
           </Button>
           <Button
@@ -690,7 +706,7 @@ export function SearchWorkspace() {
       <JobDetail
         job={selected}
         onClose={() => setSelected(null)}
-        onDraft={(job) => void draftApplication(job)}
+        onDraft={draftFromDetail}
       />
       <ApplyDraftDialog
         job={draftJob}
@@ -706,8 +722,9 @@ export function SearchWorkspace() {
           setDraftError("");
           setDraftResumeRequired(false);
         }}
-        onCopy={() => void copyDraft()}
-        onOpen={openDraftDestination}
+        onCopy={(message) => void copyDraft(message)}
+        onOpenGmail={openDraftInGmail}
+        onOpenApplyPage={openDraftApplyPage}
         onUploadResume={uploadResumeForDraft}
         onMarkApplied={() => void markDraftApplied()}
       />
@@ -999,7 +1016,7 @@ function LoadingResults({ sources }: { sources: JobSource[] }) {
           </div>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
             <div className="relative flex size-12 shrink-0 items-center justify-center rounded-lg border bg-background text-primary">
-              <Bot className="size-5" />
+              <MessagesSquare className="size-5" />
               <span className="absolute -right-1 -top-1 size-3 rounded-full border-2 border-card bg-primary motion-safe:animate-ai-pulse" />
             </div>
             <div className="min-w-0 flex-1">
@@ -1148,12 +1165,12 @@ function TopMatches({
       : "Try a broader role title, add adjacent skills, or search across All Kerala.";
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4 rounded-lg border bg-card p-4 shadow-subtle">
-        <div>
-          <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">
-            {data.cache.hit ? "Cached matches" : "Fresh matches"}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {data.cache.hit ? "Cached results" : "Live results"}
           </p>
-          <h2 className="text-xl">
+          <h2 className="text-2xl leading-8">
             {total} {total === 1 ? "match" : "matches"}
             <span className="ml-2 text-sm font-normal text-muted-foreground">
               for &quot;{data.query}&quot;
@@ -1170,8 +1187,8 @@ function TopMatches({
             wrapperClassName="min-w-36"
             className="h-10 text-xs"
           >
-            <option value="newest">Newest first</option>
             <option value="fit">Best match</option>
+            <option value="newest">Newest first</option>
           </Select>
           {hasTypes && (
             <Select
@@ -1212,55 +1229,89 @@ function TopMatches({
         </div>
       </div>
 
-      <div className="mb-5 grid gap-2 rounded-lg border bg-card p-3 shadow-subtle sm:grid-cols-2 lg:grid-cols-4">
-        {data.sources.map((source) => (
-          <span
-            key={source.source}
-            className="inline-flex min-h-9 items-center justify-between gap-2 rounded-md bg-secondary/55 px-3 text-xs text-muted-foreground"
-          >
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <span
-                className={`size-1.5 rounded-full ${
-                  source.status === "unavailable"
-                    ? "bg-muted-foreground/40"
-                    : "bg-primary"
-                }`}
-              />
-              <span className="truncate">{source.label}</span>
-            </span>
-            <span className="shrink-0 tabular-nums">
-              {source.status === "unavailable"
-                ? source.code === "TIMEOUT"
-                  ? "slow"
-                  : "unavailable"
-                : source.status === "skipped"
-                  ? "not needed"
-                  : source.count}
-            </span>
-          </span>
-        ))}
+      <div
+        role="alert"
+        className="mb-4 flex gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs leading-5 text-destructive"
+      >
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <p>
+          <span className="font-semibold">Verify before you apply.</span>{" "}
+          These listings are collected from public sources. Confirm each role
+          on the employer&apos;s own site, and never pay a fee or share bank,
+          ID or password details with a recruiter.
+        </p>
       </div>
 
-      {data.sources.some(
-        (source) => source.status === "unavailable" && source.code === "TIMEOUT",
-      ) && (
+      <details className="group/sources mb-4 rounded-lg border bg-card shadow-subtle">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+            <ChevronRight className="size-3.5 transition-transform group-open/sources:rotate-90" />
+            Sources checked
+          </span>
+          <span className="text-muted-foreground">
+            {
+              data.sources.filter(
+                (source) =>
+                  source.status !== "unavailable" &&
+                  source.status !== "skipped",
+              ).length
+            }{" "}
+            of {data.sources.length} responded
+            {sourceIssues.length > 0 && ` · ${sourceIssues.length} with issues`}
+          </span>
+        </summary>
+        <div className="grid gap-2 border-t p-3 sm:grid-cols-2 lg:grid-cols-4">
+          {data.sources.map((source) => (
+            <span
+              key={source.source}
+              className="inline-flex min-h-9 items-center justify-between gap-2 rounded-md bg-secondary/55 px-3 text-xs text-muted-foreground"
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <span
+                  className={`size-1.5 rounded-full ${
+                    source.status === "unavailable"
+                      ? "bg-destructive"
+                      : source.status === "skipped"
+                        ? "bg-muted-foreground/40"
+                        : "bg-success"
+                  }`}
+                />
+                <span className="truncate">{source.label}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {source.status === "unavailable"
+                  ? source.code === "TIMEOUT"
+                    ? "slow"
+                    : "unavailable"
+                  : source.status === "skipped"
+                    ? "not needed"
+                    : source.count}
+              </span>
+            </span>
+          ))}
+        </div>
+      </details>
+
+      {(data.partial ||
+        data.sources.some(
+          (source) =>
+            source.status === "unavailable" && source.code === "TIMEOUT",
+        )) && (
         <p
           role="status"
-          className="mb-5 rounded-md border bg-card px-4 py-3 text-xs leading-5 text-muted-foreground shadow-subtle"
+          className="mb-4 rounded-md border bg-card px-4 py-3 text-xs leading-5 text-muted-foreground shadow-subtle"
         >
-          {data.sources
-            .filter(
-              (source) =>
-                source.status === "unavailable" && source.code === "TIMEOUT",
-            )
-            .map((source) => source.message)
-            .join(" ")}
+          Some sources were slow or unavailable, so this list may be
+          incomplete. Every result keeps its original source link, and Apply
+          appears only for verified application pages.
         </p>
       )}
 
       {missingThemes.length > 0 && (
-        <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 text-xs text-muted-foreground">
-          <span className="font-semibold text-foreground">Skill signals</span>
+        <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">
+            Skills employers here also ask for
+          </span>
           {missingThemes.map((skill) => (
             <Badge key={skill} variant="outline">
               {skill}
@@ -1269,16 +1320,8 @@ function TopMatches({
         </div>
       )}
 
-      {data.partial && (
-        <p className="mb-5 rounded-md border bg-card px-4 py-3 text-xs leading-5 text-muted-foreground shadow-subtle">
-          Some sources could not finish or needed discovery fallback. Results
-          shown keep their original source links, and Apply buttons appear only
-          for verified application pages.
-        </p>
-      )}
-
       {visible.length ? (
-        <div className="grid items-start gap-4 md:grid-cols-2">
+        <div className="grid gap-5 lg:grid-cols-2">
           {visible.map(({ job, insight, rankScore }) => (
             <ResultCard
               key={job.id}
@@ -1373,6 +1416,23 @@ function TopMatches({
   );
 }
 
+function fitTone(score: number) {
+  if (score >= 70) return "border-success/40 bg-success/10 text-success";
+  if (score >= 45) return "border-warning/40 bg-warning/10 text-warning";
+  return "border-border bg-secondary text-muted-foreground";
+}
+
+function fitLabel(score: number) {
+  if (score >= 70) return "Strong fit";
+  if (score >= 45) return "Partial fit";
+  return "Low fit";
+}
+
+/** Insight warnings that describe a risk to the applicant render in red. */
+function isRiskWarning(warning: string) {
+  return /expired|payment|verify before sharing|no direct apply/i.test(warning);
+}
+
 function ResultCard({
   job,
   insight,
@@ -1392,168 +1452,186 @@ function ResultCard({
 }) {
   const duplicates = Math.max(0, job.sources.length - 1);
   const website = companyWebsite(job);
-  const tier = freshnessTier(job);
-  const fresh = tier === "today" || tier === "3d";
   const canDraft = Boolean(job.applicationEmail || job.applyUrl);
+  const score = insight.score ?? Math.max(0, Math.min(99, rankScore));
+  const risks = insight.warnings.filter(isRiskWarning);
+  const notes = insight.warnings.filter((warning) => !isRiskWarning(warning));
   return (
-    <article className="rounded-lg border bg-card p-5 shadow-subtle transition-all hover:-translate-y-0.5 hover:border-input hover:shadow-elevated sm:p-6">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="mb-1 truncate text-xs text-muted-foreground">
-            {job.company}
-          </p>
-          <h2 className="text-base leading-6 sm:text-lg">
-            <button
-              type="button"
-              className="rounded-sm text-left transition-colors hover:text-primary"
-              onClick={onOpen}
-            >
-              {job.title}
-            </button>
-          </h2>
-        </div>
-        <div
-          aria-label={`Job match score ${insight.score ?? rankScore} out of 100`}
-          className="flex size-12 shrink-0 flex-col items-center justify-center rounded-lg border bg-accent text-primary shadow-subtle"
-        >
-          <span className="text-base font-semibold tabular-nums">
-            {insight.score ?? Math.max(0, Math.min(99, rankScore))}
-          </span>
-          <span className="text-[9px] text-muted-foreground">fit</span>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {sourceBadges(job).map((source) => (
-          <Badge
-            key={source.key}
-            variant="secondary"
-            title={
-              source.kind === "employer"
-                ? "Found on the web; the application link is the employer's own site."
-                : source.kind === "web"
-                  ? "Found through web discovery on a public job board."
-                  : `Read directly from ${source.label}.`
-            }
+    <article className="group flex h-full min-w-0 flex-col rounded-xl border bg-card shadow-subtle transition-[border-color,box-shadow] duration-200 hover:border-primary/30 hover:shadow-elevated">
+      <div className="flex flex-1 flex-col gap-4 p-5 sm:p-6">
+        <header className="flex items-start gap-3.5">
+          <div
+            aria-hidden="true"
+            className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-background text-sm font-semibold text-muted-foreground"
           >
-            {source.label}
-          </Badge>
-        ))}
-        <span>{job.location}</span>
-        <span
-          className={fresh ? "font-semibold text-foreground" : undefined}
-          title={
-            job.datePosted
-              ? job.datePostedIsApproximate
-                ? "Relative date reported by the source."
-                : "Date published by the source."
-              : "The source did not supply a verifiable posting date."
-          }
-        >
-          {postedLabel(job)}
-        </span>
-        {job.jobType && (
-          <Badge variant="outline" className="capitalize">
-            {job.jobType}
-          </Badge>
-        )}
-      </div>
+            {job.company[0]?.toUpperCase() ?? "?"}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs text-muted-foreground">
+              {job.company}
+            </p>
+            <h2 className="mt-0.5 text-base leading-6 sm:text-[17px]">
+              <button
+                type="button"
+                className="line-clamp-2 rounded-sm text-left transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={onOpen}
+                title={job.title}
+              >
+                {job.title}
+              </button>
+            </h2>
+          </div>
+          <div
+            role="img"
+            aria-label={`${fitLabel(score)}: ${score} out of 100`}
+            title={fitLabel(score)}
+            className={`flex w-14 shrink-0 flex-col items-center rounded-lg border px-2 py-1.5 ${fitTone(score)}`}
+          >
+            <span className="text-lg font-semibold leading-6 tabular-nums">
+              {score}
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide opacity-80">
+              fit
+            </span>
+          </div>
+        </header>
 
-      {(job.experience || job.salary || job.skills.length > 0) && (
-        <dl className="mt-4 grid gap-2 rounded-md border bg-secondary/55 p-3 text-xs sm:grid-cols-2">
-          {job.experience && (
-            <div>
-              <dt className="font-semibold text-foreground">Experience</dt>
-              <dd className="mt-1 text-muted-foreground">{job.experience}</dd>
-            </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{job.location}</span>
+          </span>
+          {job.jobType && (
+            <span className="inline-flex items-center gap-1.5">
+              <BriefcaseBusiness className="size-3.5" aria-hidden="true" />
+              {jobTypeLabels[job.jobType] ?? job.jobType}
+            </span>
           )}
+          {job.experience && <span>{job.experience}</span>}
           {job.salary && (
-            <div>
-              <dt className="font-semibold text-foreground">Salary</dt>
-              <dd className="mt-1 text-muted-foreground">{job.salary}</dd>
+            <span className="font-semibold text-foreground">{job.salary}</span>
+          )}
+        </div>
+
+        <PublishedNotice job={job} />
+
+        {job.snippet && (
+          <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
+            {job.snippet}
+          </p>
+        )}
+
+        <section
+          aria-label="Why this fits"
+          className="rounded-lg border bg-secondary/40 p-4"
+        >
+          <p className="mb-1.5 text-xs font-semibold text-foreground">
+            Why this fits
+          </p>
+          <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">
+            {insight.summary}
+          </p>
+          {(insight.matchedSkills.length > 0 ||
+            insight.missingSkills.length > 0) && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {insight.matchedSkills.slice(0, 4).map((skill) => (
+                <Badge key={`m-${skill}`} variant="success">
+                  <Check />
+                  {skill}
+                </Badge>
+              ))}
+              {insight.missingSkills.slice(0, 4).map((skill) => (
+                <Badge key={`x-${skill}`} variant="outline">
+                  {skill}
+                </Badge>
+              ))}
             </div>
           )}
-          {job.skills.length > 0 && (
-            <div className="sm:col-span-2">
-              <dt className="font-semibold text-foreground">Skills</dt>
-              <dd className="mt-1 flex flex-wrap gap-1.5">
-                {job.skills.slice(0, 6).map((skill) => (
-                  <Badge key={skill} variant="outline">
-                    {skill}
-                  </Badge>
-                ))}
-              </dd>
-            </div>
-          )}
-        </dl>
-      )}
+        </section>
 
-      {job.snippet && (
-        <p className="mt-4 line-clamp-2 text-sm leading-6 text-muted-foreground">
-          {job.snippet}
-        </p>
-      )}
+        {risks.length > 0 && (
+          <div
+            role="note"
+            className="flex gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive"
+          >
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <p>
+              <span className="font-semibold">Check before applying: </span>
+              {risks.join(". ")}.
+            </p>
+          </div>
+        )}
 
-      <div className="mt-4 rounded-md border bg-secondary/55 p-4">
-        <p className="mb-2 flex items-center gap-2 text-xs font-semibold">
-          <Sparkles className="size-3.5 text-primary" />
-          Why this fits
-        </p>
-        <p className="text-sm leading-6 text-muted-foreground">
-          {insight.summary}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {insight.matchedSkills.slice(0, 4).map((skill) => (
-            <Badge key={skill}>Matched: {skill}</Badge>
-          ))}
-          {insight.missingSkills.slice(0, 5).map((skill) => (
-            <Badge key={skill} variant="outline">
-              Missing: {skill}
+        {(notes.length > 0 || duplicates > 0) && (
+          <div className="flex flex-wrap gap-1.5">
+            {duplicates > 0 && (
+              <Badge variant="secondary">
+                <ShieldCheck />
+                Listed on {duplicates + 1} sources
+              </Badge>
+            )}
+            {notes.map((warning) => (
+              <Badge key={warning} variant="outline">
+                {warning}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        <details className="group/tips text-xs leading-5 text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-foreground/90 hover:text-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform group-open/tips:rotate-90" />
+            Application tips
+          </summary>
+          <div className="mt-2 grid gap-2 pl-5">
+            <p>
+              <span className="font-semibold text-foreground">Resume: </span>
+              {insight.resumeSuggestion}
+            </p>
+            <p>
+              <span className="font-semibold text-foreground">Cover letter: </span>
+              {insight.coverLetterSuggestion}
+            </p>
+          </div>
+        </details>
+
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+          <span>Source</span>
+          {sourceBadges(job).map((source) => (
+            <Badge
+              key={source.key}
+              variant="secondary"
+              className="py-0.5 text-[11px]"
+              title={
+                source.kind === "employer"
+                  ? "Found on the web; the application link is the employer's own site."
+                  : source.kind === "web"
+                    ? "Found through web discovery on a public job board."
+                    : `Read directly from ${source.label}.`
+              }
+            >
+              {source.label}
             </Badge>
           ))}
         </div>
       </div>
 
-      <div className="mt-4 grid gap-3 text-xs leading-5 text-muted-foreground sm:grid-cols-2">
-        <p>
-          <span className="font-semibold text-foreground">Resume:</span>{" "}
-          {insight.resumeSuggestion}
-        </p>
-        <p>
-          <span className="font-semibold text-foreground">Cover letter:</span>{" "}
-          {insight.coverLetterSuggestion}
-        </p>
-      </div>
-
-      {(duplicates > 0 || insight.warnings.length > 0) && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          {duplicates > 0 && (
-            <Badge variant="secondary">
-              <ShieldCheck />
-              Duplicate across {duplicates + 1} sources
-            </Badge>
-          )}
-          {insight.warnings.map((warning) => (
-            <Badge key={warning} variant="outline">
-              <AlertTriangle />
-              {warning}
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <div className="flex flex-wrap gap-2">
+      <footer className="flex flex-col gap-3 border-t px-5 py-4 sm:px-6">
+        <div
+          role="group"
+          aria-label="Application status"
+          className="grid grid-cols-4 gap-1 rounded-lg bg-secondary/60 p-1"
+        >
           {applicationStatuses.map((value) => (
             <button
               type="button"
               key={value}
               aria-pressed={status === value}
               onClick={() => onStatus(value)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 status === value
-                  ? "border-primary/30 bg-accent text-primary"
-                  : "bg-secondary/55 text-muted-foreground hover:text-foreground"
+                  ? "bg-card text-primary shadow-subtle"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {value === "saved" ? (
@@ -1563,7 +1641,7 @@ function ResultCard({
               ) : (
                 <CircleDashed className="size-3" />
               )}
-              {statusLabels[value]}
+              <span className="truncate">{statusLabels[value]}</span>
             </button>
           ))}
         </div>
@@ -1577,7 +1655,12 @@ function ResultCard({
           )}
           {job.applicationEmail && (
             <Button asChild variant="secondary" size="sm">
-              <a href={`mailto:${job.applicationEmail}`}>
+              <a
+                href={applicationEmailHref(job)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Email ${job.applicationEmail} in Gmail`}
+              >
                 <Mail />
                 Email
               </a>
@@ -1596,7 +1679,7 @@ function ResultCard({
             </Button>
           )}
           {job.applyUrl ? (
-            <Button asChild size="sm">
+            <Button asChild variant="secondary" size="sm">
               <a
                 href={job.applyUrl}
                 target="_blank"
@@ -1627,8 +1710,16 @@ function ResultCard({
               </span>
             )
           )}
+          <button
+            type="button"
+            onClick={onOpen}
+            className="ml-auto inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Details
+            <ArrowRight className="size-3.5" />
+          </button>
         </div>
-      </div>
+      </footer>
     </article>
   );
 }

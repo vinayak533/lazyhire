@@ -325,7 +325,7 @@ test("ranking prefers fresh, relevant, well-sourced openings and labels dates ho
   assert.ok(freshnessScore(today, now) > freshnessScore(lastMonth, now));
   assert.ok(freshnessScore(lastMonth, now) > freshnessScore(undated, now));
   assert.ok(freshnessScore(undated, now) > freshnessScore(make({ title: "old", datePosted: new Date(now - 80 * 86_400_000).toISOString() }), now));
-  const ranked = rankJobs([offRole, lastMonth, undated, today], brief);
+  const ranked = rankJobs([offRole, lastMonth, undated, today], brief, "", now);
   assert.equal(ranked[0].job.title, "Python Developer");
   assert.equal(ranked.at(-1)?.job.title, "Sales Executive");
   assert.equal(postedLabel(today, now), "Posted today");

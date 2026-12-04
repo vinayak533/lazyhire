@@ -41,6 +41,7 @@ export interface AuthSession {
   userId: string;
   email: string;
   emailVerified: boolean;
+  mfaEnabled: boolean;
   csrfToken: string;
   expiresAt: Date;
   idleExpiresAt: Date;
@@ -450,6 +451,7 @@ export function getSession(db: Database, request: Request): AuthSession | null {
     userId: row.userId,
     email: decryptText(user.emailCiphertext),
     emailVerified: Boolean(user.emailVerifiedAt),
+    mfaEnabled: user.mfaEnabled === 1,
     csrfToken: decryptText(row.csrfTokenCiphertext),
     expiresAt: row.expiresAt,
     idleExpiresAt,
@@ -601,6 +603,38 @@ export async function resetPassword(
 
 export function generateTotpSecret() {
   return randomToken(20);
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+export function base32Encode(bytes: Buffer) {
+  let bits = 0;
+  let value = 0;
+  let output = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return output;
+}
+
+/**
+ * The key an authenticator app needs. totp() uses the secret string's UTF-8
+ * bytes as the HMAC key, so the app receives exactly those bytes in base32.
+ */
+export function authenticatorKey(secret: string) {
+  return base32Encode(Buffer.from(secret));
+}
+
+export function otpauthUri(secret: string, accountEmail: string) {
+  const issuer = "LazyHire";
+  const label = encodeURIComponent(`${issuer}:${accountEmail}`);
+  return `otpauth://totp/${label}?secret=${authenticatorKey(secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }
 
 export function enableMfa(

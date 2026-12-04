@@ -19,7 +19,7 @@ function setup() {
 }
 /** No provider keys and no network: every answer must come from the corpus or the registry. */
 function offline<T>(work: () => Promise<T>) {
-  const names = ["DEEPSEEK_API_KEY", "DEEPSEEK_V4_FLASH_API_KEY", "DEEPSEEK_KEY", "GROQ_API_KEY", "AI_API_KEY", "AI_PROVIDER", "SERPAPI_KEY"] as const;
+  const names = ["DEEPSEEK_API_KEY", "DEEPSEEK_V4_FLASH_API_KEY", "DEEPSEEK_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "AI_API_KEY", "AI_PROVIDER", "SERPAPI_KEY"] as const;
   const saved = names.map(name => [name, process.env[name]] as const);
   names.forEach(name => { delete process.env[name]; });
   const original = globalThis.fetch;

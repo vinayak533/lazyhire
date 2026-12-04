@@ -68,7 +68,9 @@ function companyFromPage($: ReturnType<typeof load>, text: string): string {
       const value = $(element).text().trim();
       return (
         value.length > 1 &&
-        !/all jobs|careers|privacy|login|visitor/i.test(value) &&
+        // Accessibility skip links and in-page anchors are never the employer.
+        !href.startsWith("#") &&
+        !/skip to|main content|all jobs|careers|privacy|login|visitor|^home$|^menu$/i.test(value) &&
         !/job-details|job-search|news|tenders|events|blog/i.test(href)
       );
     })

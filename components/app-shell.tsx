@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { LazyHireMark } from "@/components/brand/lazyhire-logo";
 import { cn } from "@/lib/utils";
+import { CAREER_OS_ENABLED } from "@/lib/features";
 import { clearSensitiveClientState, secureFetch } from "@/lib/client-security";
 
 interface SessionUser {
@@ -76,7 +77,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex flex-wrap justify-end gap-1 sm:gap-2"
           >
             {[
-              { href: "/career-os", label: "Career OS", icon: LayoutDashboard },
+              ...(CAREER_OS_ENABLED
+                ? [{ href: "/career-os", label: "Career OS", icon: LayoutDashboard }]
+                : []),
               { href: "/", label: "Find jobs", icon: Search },
               { href: "/cv", label: "CV review", icon: FileText },
               { href: "/account", label: "Account", icon: ShieldCheck },

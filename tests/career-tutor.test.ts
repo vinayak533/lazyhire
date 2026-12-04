@@ -21,7 +21,7 @@ function setup() {
   return {db, sqlite};
 }
 function session(userId = "alice", tokenHash = "session-a"): AuthSession {
-  return {userId, tokenHash, email: `${userId}@example.test`, emailVerified: true, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600_000), idleExpiresAt: new Date(Date.now() + 45 * 60_000)};
+  return {userId, tokenHash, email: `${userId}@example.test`, emailVerified: true, mfaEnabled: false, csrfToken: "csrf", expiresAt: new Date(Date.now() + 3600_000), idleExpiresAt: new Date(Date.now() + 45 * 60_000)};
 }
 const answer: TutorAnswer = {text: "Private advice about a career decision.", origin: "knowledge_base", sources: [], entryIds: ["career-discovery"], confidence: .99, personalized: false};
 
@@ -125,7 +125,7 @@ test("personalization is opt-in, scoped to the owner and does not send a full CV
 });
 
 function withoutAiProviders<T>(work: () => Promise<T>) {
-  const names = ["DEEPSEEK_API_KEY", "DEEPSEEK_V4_FLASH_API_KEY", "DEEPSEEK_KEY", "GROQ_API_KEY", "AI_API_KEY", "AI_PROVIDER"] as const;
+  const names = ["DEEPSEEK_API_KEY", "DEEPSEEK_V4_FLASH_API_KEY", "DEEPSEEK_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "AI_API_KEY", "AI_PROVIDER"] as const;
   const saved = names.map(name => [name, process.env[name]] as const);
   names.forEach(name => { delete process.env[name]; });
   return work().finally(() => saved.forEach(([name, value]) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; }));

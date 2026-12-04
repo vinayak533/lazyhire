@@ -6,6 +6,7 @@ import { checkRateLimit } from "@/lib/security/rate-limit";
 import { keyedHash } from "@/lib/security/crypto";
 import { acquireConversation, conversation, existingTurn, getPreferences, history, releaseConversation, saveTurn, TutorError } from "@/lib/career-tutor/store";
 import { answerQuestion } from "@/lib/career-tutor/service";
+import { plainText } from "@/lib/text/plain";
 import { tutorBody, tutorError } from "@/lib/career-tutor/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
     const turns = history(db, session, input.conversationId);
     if (turns.length >= 50) throw new TutorError(409, "This conversation is full. Start a new chat to continue.");
     const answer = await answerQuestion(db, session.userId, input.question, preferences, turns, request.signal);
+    // Reviewed entries and model output are shown in the same plain house style.
+    answer.text = plainText(answer.text);
     const currentSession = requireSession(db, request);
     const currentPreferences = getPreferences(db, session.userId);
     if (currentSession.tokenHash !== session.tokenHash || (preferences.useProfile && !currentPreferences.useProfile) || (preferences.allowAi && !currentPreferences.allowAi)) throw new TutorError(409, "Your privacy settings changed. Please send the question again.");

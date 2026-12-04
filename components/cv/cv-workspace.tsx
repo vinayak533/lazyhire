@@ -13,7 +13,7 @@ import {
   FileText,
   LockKeyhole,
   RotateCcw,
-  Sparkles,
+  Lightbulb,
   Upload,
   X,
 } from "lucide-react";
@@ -249,7 +249,7 @@ export function CvWorkspace() {
       if (!response.ok)
         throw new Error(
           body.error?.message ??
-            "AI suggestions temporarily unavailable — here's your instant score.",
+            "AI suggestions temporarily unavailable. Your instant score is shown below.",
         );
       if (!controller.signal.aborted) {
         setReview(body.review);
@@ -260,7 +260,7 @@ export function CvWorkspace() {
         setAiError(
           error instanceof Error
             ? error.message
-            : "AI suggestions temporarily unavailable — here's your instant score.",
+            : "AI suggestions temporarily unavailable. Your instant score is shown below.",
         );
     } finally {
       if (!controller.signal.aborted) setAiLoading(false);
@@ -425,7 +425,7 @@ export function CvWorkspace() {
                   disabled={uploading || !hydrated}
                 >
                   {uploading
-                    ? "Reading your CV…"
+                    ? "Reading your CV..."
                     : result
                       ? "Replace CV"
                       : "Choose file"}
@@ -522,7 +522,7 @@ export function CvWorkspace() {
                   ))}
                 </div>
                 <p className="mt-6 border-t pt-4 text-[11px] leading-5 text-muted-foreground">
-                  A writing and extraction check, not an employer’s ATS score or
+                  A writing and extraction check, not an employer&apos;s ATS score or
                   a hiring prediction.
                 </p>
                 <Button
@@ -545,7 +545,7 @@ export function CvWorkspace() {
                 </div>
                 <h2 className="text-2xl">A clearer story starts here.</h2>
                 <p className="mt-3 max-w-lg text-sm leading-7 text-muted-foreground">
-                  Upload your CV to see what’s working, what’s missing, and
+                  Upload your CV to see what&apos;s working, what&apos;s missing, and
                   which lines could be more specific. Your own words stay at the
                   center.
                 </p>
@@ -592,7 +592,7 @@ export function CvWorkspace() {
               <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="mb-2 flex items-center gap-2">
-                    <Sparkles className="size-4 text-primary" />
+                    <Lightbulb className="size-4 text-primary" />
                     <h2 className="text-lg">A deeper look at the fit.</h2>
                   </div>
                   <p className="text-sm leading-6 text-muted-foreground">
@@ -705,11 +705,11 @@ export function CvWorkspace() {
                   minLength={80}
                   maxLength={20_000}
                   rows={6}
-                  placeholder="Paste the role’s responsibilities and requirements here…"
+                  placeholder="Paste the role's responsibilities and requirements here..."
                   className="w-full resize-y rounded-md border border-input bg-card p-3 text-sm leading-6 text-foreground placeholder:text-muted-foreground"
                 />
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  80–20,000 characters · {jd.length.toLocaleString()} entered
+                  80 to 20,000 characters · {jd.length.toLocaleString()} entered
                 </p>
               </details>
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -725,9 +725,9 @@ export function CvWorkspace() {
                     tailorLoading
                   }
                 >
-                  <Sparkles />
+                  <Lightbulb />
                   {tailorLoading
-                    ? "Tailoring CV…"
+                    ? "Tailoring CV..."
                     : "Tailor CV to This Job"}
                 </Button>
                 <Button
@@ -742,16 +742,10 @@ export function CvWorkspace() {
                     aiLoading
                   }
                 >
-                  <Sparkles />
-                  {aiLoading ? "Reading the details…" : "Get AI Deep Review"}
+                  <Lightbulb />
+                  {aiLoading ? "Reading the details..." : "Get AI Deep Review"}
                 </Button>
               </div>
-              <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
-                {!result ? "Upload your CV first. " : ""}This sends your CV
-                text and job description to DeepSeek V4 Flash when configured,
-                with Groq as fallback. Suggestions are estimates; verify
-                accuracy before using them.
-              </p>
               {aiLoading && (
                 <div role="status" className="mt-6 space-y-3">
                   <span className="sr-only">Preparing AI review</span>
@@ -845,7 +839,7 @@ export function CvWorkspace() {
                                 {factor.factor}
                               </span>
                               <span className="text-muted-foreground">
-                                {" — "}
+                                {": "}
                                 {factor.detail}
                               </span>
                             </span>
@@ -1253,7 +1247,7 @@ function HighlightedCv({
             {rewrites && (
               <div className="my-3 rounded-md border border-primary/15 bg-accent/50 p-4">
                 <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-primary">
-                  <Sparkles className="size-3" />
+                  <Lightbulb className="size-3" />
                   Possible rewrites · verify before using
                 </p>
                 {rewrites.versions.map((version, index) => (

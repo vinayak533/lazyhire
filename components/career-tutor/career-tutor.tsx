@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, BookOpen, Bot, Check, ChevronDown, FileText, Github, Globe2, GraduationCap, LockKeyhole, Newspaper, Play, Plus, Settings2, Sparkles, ThumbsDown, ThumbsUp, Upload, X, Youtube } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BookOpen, MessagesSquare, Check, ChevronDown, FileText, Github, Globe2, GraduationCap, LockKeyhole, Newspaper, Play, Plus, Settings2, Lightbulb, ThumbsDown, ThumbsUp, Upload, X, Youtube } from "lucide-react";
 import { secureFetch } from "@/lib/client-security";
 import { defaultPreferences, groupResources, suggestions, type TutorAnswer, type TutorPreferences, type TutorSource, type TutorTurn } from "@/lib/career-tutor/types";
 
@@ -189,12 +189,12 @@ export function CareerTutor() {
   return <>
     <button ref={launcher} type="button" className="career-tutor-launcher" aria-label="Open AI Career Assistant" aria-haspopup="dialog" aria-expanded={open} disabled={!hydrated} onClick={() => setOpen(true)}>
       <span className="career-tutor-launcher-label">Need a next step?<strong>AI Career Assistant</strong></span>
-      <span className="career-tutor-robot"><Bot aria-hidden="true" size={29}/><span className="career-tutor-status"/></span>
+      <span className="career-tutor-robot"><MessagesSquare aria-hidden="true" size={29}/><span className="career-tutor-status"/></span>
     </button>
     <dialog ref={dialog} aria-labelledby="career-tutor-title" className={`career-tutor-dialog ${closing ? "is-closing" : ""}`} onCancel={event => {event.preventDefault(); close();}} onClick={event => {if (event.target === event.currentTarget) close();}}>
       <div className="career-tutor-panel">
         <header className="career-tutor-header">
-          <div className="career-tutor-avatar"><Bot size={24} aria-hidden="true"/></div>
+          <div className="career-tutor-avatar"><MessagesSquare size={24} aria-hidden="true"/></div>
           <div className="min-w-0 flex-1"><h2 id="career-tutor-title">AI Career Assistant</h2><p><span className="career-tutor-dot"/> Profile-aware mentor guidance</p></div>
           <button type="button" className="career-tutor-icon" aria-label="Chat settings" aria-expanded={settings} onClick={() => setSettings(!settings)}><Settings2 size={17}/></button>
           <button type="button" className="career-tutor-icon" aria-label="Close career tutor" onClick={close}><X size={20}/></button>
@@ -207,7 +207,7 @@ export function CareerTutor() {
         </section>}
         <div ref={scroll} className="career-tutor-scroll" role="log" aria-label="Career conversation" aria-live="polite" aria-relevant="additions">
           {!turns.length && !pending && <div className="career-tutor-welcome">
-            <span className="career-tutor-welcome-icon"><Sparkles size={23}/></span>
+            <span className="career-tutor-welcome-icon"><Lightbulb size={23}/></span>
             <p className="career-tutor-eyebrow">YOUR NEXT CHAPTER</p>
             <h3>Ask for a plan,<br/>not just an answer.</h3>
             <p>Roadmaps, resume guidance, interviews, career switches, and learning resources.</p>
@@ -220,11 +220,11 @@ export function CareerTutor() {
             const typing = displayed !== turn.answer.text;
             return <article key={turn.id} className="career-tutor-turn">
             <div className="career-tutor-question"><span className="sr-only">You: </span>{turn.question}</div>
-            <div className="career-tutor-answer"><div className="career-tutor-answer-label"><Bot size={15}/><span>AI CAREER ASSISTANT</span>{turn.answer.personalized && <span className="career-tutor-personalized">For you</span>}</div>
+            <div className="career-tutor-answer"><div className="career-tutor-answer-label"><MessagesSquare size={15}/><span>AI CAREER ASSISTANT</span>{turn.answer.personalized && <span className="career-tutor-personalized">For you</span>}</div>
               <AnswerText text={displayed} sources={turn.answer.sources}/>{typing && <span className="career-tutor-caret" aria-hidden="true"/>}
               {turn.answer.notice && !typing && <p className="career-tutor-notice">{turn.answer.notice}</p>}
               {turn.answer.sources.length > 0 && !typing && <ResourceGroups answer={turn.answer}/>}
-              <div className="career-tutor-feedback"><span>{turn.answer.origin === "knowledge_base" ? "Career guide" : turn.answer.origin === "llm" ? "AI-assisted" : "Let’s clarify"}</span>
+              <div className="career-tutor-feedback"><span>{turn.answer.origin === "knowledge_base" ? "Career guide" : turn.answer.origin === "llm" ? "AI-assisted" : "Let's clarify"}</span>
                 <button type="button" aria-label="Helpful" aria-pressed={turn.feedback === "helpful"} disabled={feedbackBusy === turn.id} onClick={() => void vote(turn, "helpful")}><ThumbsUp size={13}/> Helpful</button>
                 <button type="button" aria-label="Not helpful" aria-pressed={turn.feedback === "not_helpful"} disabled={feedbackBusy === turn.id} onClick={() => void vote(turn, "not_helpful")}><ThumbsDown size={13}/><span className="sr-only">Not helpful</span></button>
                 {turn.feedback && <Check size={12} aria-label="Feedback saved"/>}
@@ -232,13 +232,13 @@ export function CareerTutor() {
             </div>
           </article>;
           })}
-          {pending && <div className="career-tutor-turn"><div className="career-tutor-question">{pending}</div><div className="career-tutor-thinking" role="status"><Bot size={18}/><span className="career-tutor-thinking-dots"><i/><i/><i/></span><span>Reading the question and checking evidence...</span></div></div>}
-          {initializing && <p className="career-tutor-loading" role="status">Opening your private chat…</p>}
+          {pending && <div className="career-tutor-turn"><div className="career-tutor-question">{pending}</div><div className="career-tutor-thinking" role="status"><MessagesSquare size={18}/><span className="career-tutor-thinking-dots"><i/><i/><i/></span><span>Reading the question and checking evidence...</span></div></div>}
+          {initializing && <p className="career-tutor-loading" role="status">Opening your private chat...</p>}
           {error && <div className="career-tutor-error" role="alert"><p>{error}</p>{failed && conversationId ? <button type="button" onClick={() => void send(failed.question, failed.requestId)}>Retry question</button> : !conversationId && <button type="button" onClick={() => void newChat()}>Start chat</button>}</div>}
         </div>
         <form className="career-tutor-composer" onSubmit={event => {event.preventDefault(); void send();}}>
           <input ref={fileInput} className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => {const file = event.target.files?.[0]; if (file) void uploadCv(file); event.target.value = "";}}/>
-          <div><textarea ref={input} aria-label="Your career question" placeholder="What’s on your mind?" value={draft} maxLength={2000} rows={2} disabled={initializing} onChange={event => setDraft(event.target.value)} onKeyDown={event => {if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); void send();}}}/><button type="submit" aria-label="Send question" disabled={!draft.trim() || Boolean(pending) || !conversationId || saving}><ArrowUp size={19}/></button></div>
+          <div><textarea ref={input} aria-label="Your career question" placeholder="What's on your mind?" value={draft} maxLength={2000} rows={2} disabled={initializing} onChange={event => setDraft(event.target.value)} onKeyDown={event => {if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); void send();}}}/><button type="submit" aria-label="Send question" disabled={!draft.trim() || Boolean(pending) || !conversationId || saving}><ArrowUp size={19}/></button></div>
           <p><button type="button" className="career-tutor-upload" disabled={uploadingCv || initializing || Boolean(pending)} onClick={() => fileInput.current?.click()}><Upload size={12}/>{uploadingCv ? "Uploading CV..." : "Upload CV"}</button><span>AI Career Assistant · Advice is a starting point, not a guarantee.</span></p>
         </form>
       </div>

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, FileText, X } from "lucide-react";
 import type { NormalizedJob } from "@/lib/jobs/types";
-import { ApplicationActions, postedLabel } from "./job-card";
+import { ApplicationActions, postedLabel, PublishedNotice } from "./job-card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -57,7 +57,7 @@ export function JobDetail({
         <>
           <div className="sticky top-0 z-10 flex justify-between border-b bg-background px-6 py-4">
             <span className="text-xs font-semibold text-muted-foreground">
-              THE OPPORTUNITY
+              Job details
             </span>
             <button
               type="button"
@@ -76,6 +76,7 @@ export function JobDetail({
             <p className="mt-3 text-sm text-muted-foreground">
               {job.location} · {postedLabel(job)}
             </p>
+            <PublishedNotice job={job} className="mt-3" />
             {job.locationBasis === "company" && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Location taken from the company profile; confirm the work

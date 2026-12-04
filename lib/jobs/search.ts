@@ -304,7 +304,7 @@ export function queryHash(
     .update(
       JSON.stringify({
         // Bumped when result shape or ordering changes so older cached payloads are ignored.
-        version: 8,
+        version: 9,
         query: params.query.trim().toLowerCase().replace(/\s+/g, " "),
         location: params.location,
         sources: [...sources].sort(),

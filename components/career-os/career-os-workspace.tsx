@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Bot,
+  MessagesSquare,
   BriefcaseBusiness,
   CheckCircle2,
   FileText,
@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Route,
   ShieldCheck,
-  Sparkles,
+  Lightbulb,
   Target,
   Upload,
 } from "lucide-react";
@@ -182,18 +182,18 @@ export function CareerOsWorkspace() {
         <section className="grid min-w-0 gap-5 border-b border-border/80 pb-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-end">
           <div className="min-w-0">
             <div className="mb-4 inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground shadow-subtle">
-              <Sparkles className="size-4 text-primary" />
-              AI Career Operating System
+              <Lightbulb className="size-4 text-primary" />
+              Career OS
             </div>
             <h1 className="max-w-3xl text-3xl leading-tight sm:text-[42px]">
-              LazyHire turns your career evidence into a focused plan.
+              Your career evidence, turned into a focused plan.
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-              No demo stats. No pretend certainty. Upload your CV, choose a
-              target role, and the OS will only personalize what it can support.
+              Every number here comes from your CV, your target role and the
+              jobs you track. Add more evidence and the plan gets sharper.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-start gap-2 rounded-lg border bg-card p-1 shadow-subtle lg:justify-end">
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
             <Button
               variant="secondary"
               onClick={() => void load()}
@@ -664,7 +664,7 @@ function AssistantCard({
           </p>
           <h2 className="text-lg">Ask on the right</h2>
         </div>
-        <Bot className="size-5 text-primary" />
+        <MessagesSquare className="size-5 text-primary" />
       </div>
       <p className="text-sm leading-6 text-muted-foreground">
         The assistant stays available from the right side. It can answer general

@@ -155,7 +155,7 @@ export function scoreCv(parsed: ParsedCv): CvAnalysis {
               ? 5
               : 0,
       max: 15,
-      detail: `${wordCount} words. A 250–900 word CV is the default guideline; suitable length varies by career and role.`,
+      detail: `${wordCount} words. A 250 to 900 word CV is the default guideline; suitable length varies by career and role.`,
     },
     {
       id: "language",

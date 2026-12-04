@@ -383,3 +383,55 @@ test("the CSP carries a per-request script nonce and private pages redirect when
   assert.equal(signedIn.status, 200);
   assert.match(signedIn.headers.get("cache-control") ?? "", /no-store/);
 });
+
+test("authenticator apps receive a base32 key that reproduces the server's codes", async () => {
+  const { authenticatorKey, otpauthUri, totp } = await import("../lib/auth/service");
+  // RFC 6238 Appendix B: ASCII "12345678901234567890", T = 59s -> 94287082.
+  const secret = "12345678901234567890";
+  assert.equal(authenticatorKey(secret), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+  assert.equal(totp(secret, Math.floor(59 / 30)), "287082");
+  const uri = otpauthUri(secret, "person@example.com");
+  assert.match(uri, /^otpauth:\/\/totp\/LazyHire%3Aperson%40example\.com\?/);
+  assert.match(uri, /secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ/);
+});
+
+test("production refuses public placeholder or fallback encryption keys", async () => {
+  const { encryptText } = await import("../lib/security/crypto");
+  const env = process.env as Record<string, string | undefined>;
+  const saved = { NODE_ENV: env.NODE_ENV, DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY, AUTH_SECRET: env.AUTH_SECRET };
+  try {
+    env.NODE_ENV = "production";
+    delete env.AUTH_SECRET;
+    env.DATA_ENCRYPTION_KEY = "replace_with_32_plus_random_chars";
+    assert.throws(() => encryptText("x"), /private random value/);
+    delete env.DATA_ENCRYPTION_KEY;
+    assert.throws(() => encryptText("x"), /private random value/);
+    env.DATA_ENCRYPTION_KEY = "k".repeat(16) + "Zq9!vT2#mW8$pL4@";
+    assert.ok(encryptText("x"));
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete env[key];
+      else env[key] = value;
+    }
+  }
+});
+
+test("Career OS and its tutor stay hidden unless the flag turns them on", () => {
+  const call = (pathname: string) =>
+    proxy(
+      new NextRequest(
+        new Request(`https://lazyhire.test${pathname}`, {
+          headers: { cookie: `${sessionCookieName}=signed-in` },
+        }),
+      ),
+    );
+
+  const page = call("/career-os");
+  assert.equal(page.status, 307);
+  assert.equal(new URL(page.headers.get("location") ?? "").pathname, "/");
+  for (const api of ["/api/career-os", "/api/career-tutor/messages"])
+    assert.equal(call(api).status, 404, api);
+  // Neighbouring routes are untouched.
+  assert.equal(call("/cv").status, 200);
+  assert.equal(call("/career-osx").status, 200);
+});

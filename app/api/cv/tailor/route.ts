@@ -38,7 +38,7 @@ const TAILOR_PROMPT_VERSION = `${PROMPT_VERSION}:tailor-v3`;
 const TAILOR_TIMEOUT_MS = 45_000;
 
 const GUARDRAIL_MESSAGE =
-  "The generated CV draft kept adding details your CV does not support, so LazyHire discarded it. Your original CV has not been changed — try again in a moment.";
+  "The generated CV draft kept adding details your CV does not support, so LazyHire discarded it. Your original CV has not been changed. Try again in a moment.";
 
 const unavailable = (message = AI_UNAVAILABLE_MESSAGE) =>
   jsonResponse(

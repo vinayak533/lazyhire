@@ -34,7 +34,7 @@
 
 <a id="problem-and-solution"></a>
 
-## 🎯 Problem and Solution
+## Problem and Solution
 
 Kerala job discovery spans multiple sources with duplicate postings, missing dates, and links that may lead only to company homepages.
 LazyHire validates application paths, merges duplicates, and ranks openings against a candidate brief with visible fit explanations.
@@ -44,7 +44,7 @@ The career assistant retrieves authored knowledge before optional LLM fallback; 
 
 <a id="key-features"></a>
 
-## ✨ Key Features
+## Key Features
 
 - **Source-aware discovery and deduplication:** search Technopark, Infopark, UL CyberPark, Evanios Jobs, Indeed India fallback, Kerala Knowledge Mission, JobsNEAR.in, Internshala Kerala, and web discovery; canonical URLs, company, normalized title, and location collapse repeated listings.
 - **Validated application paths:** show `Apply` for credible posting or applicant-tracking URLs, label generic pages `Company Website`, and confirm external navigation so candidates can distinguish application routes from weak signals.
@@ -63,7 +63,7 @@ Matches expose their sources and application actions; missing dates, slow provid
 
 <a id="demo"></a>
 
-## 📸 Demo / Screenshots
+## Demo / Screenshots
 
 All 12 showcase images are checked into `portfolio-images/`, so the product can be reviewed without a live deployment. The search workspace and ranked matches appear above; the remaining screens are below.
 
@@ -94,7 +94,7 @@ All 12 showcase images are checked into `portfolio-images/`, so the product can 
 
 <a id="architecture"></a>
 
-## 🏗️ Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
@@ -113,7 +113,7 @@ flowchart TD
     KB["Authored knowledge · knowledge/career/"] --> Tutor
     Tutor --> Answer["Knowledge answer or optional LLM fallback"]
     Answer --> Resources["Response and resource grouping"]
-    LLM["DeepSeek-compatible provider / Groq fallback"] --> Tailor
+    LLM["Groq / OpenRouter fallback chain"] --> Tailor
     LLM --> Answer
     CV --> Store["SQLite / Drizzle · encrypted private records"]
     Pipeline --> Store
@@ -130,7 +130,7 @@ The assistant is documented as a functioning pilot. The 4,000-entry content gate
 
 <a id="tech-stack"></a>
 
-## 🧰 Tech Stack
+## Tech Stack
 
 | Layer | Tools | Purpose |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ The assistant is documented as a functioning pilot. The 4,000-entry content gate
 | Frontend | Tailwind CSS, local Inter font, shadcn-style primitives, Radix Slot, lucide-react | Shared styling, typography, and UI components |
 | Backend | Next.js route handlers, Node.js | Authentication, search, CV, application, and assistant APIs |
 | Backend | pdf-parse, mammoth | PDF and DOCX text extraction with upload checks |
-| AI/ML | DeepSeek-compatible review path, Groq fallback | Optional CV review, tailoring, and assistant generation |
+| AI/ML | Provider chain: Groq, OpenRouter (free-model fallbacks), optional DeepSeek | CV review, tailoring, application drafts and the career assistant |
 | AI/ML | Authored tutor corpus, Transformers.js, local MiniLM embeddings | Knowledge retrieval and local semantic encoding |
 | Data | SQLite, better-sqlite3, Drizzle ORM, FTS5 | Local records, migrations, full-text retrieval, and encrypted private persistence |
 | Infra | Local files, persistent SQLite storage, local model cache | Development without managed infrastructure and deployment persistence |
@@ -146,7 +146,7 @@ The assistant is documented as a functioning pilot. The 4,000-entry content gate
 
 <a id="engineering-highlights"></a>
 
-## ⚙️ Engineering Highlights
+## Engineering Highlights
 
 | Problem | Approach | Result |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ The assistant is documented as a functioning pilot. The 4,000-entry content gate
 
 <a id="getting-started"></a>
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites and install
 
@@ -183,7 +183,7 @@ Local development can run without live AI, search, or email keys. Configure inte
 | Purpose | Environment variables |
 | --- | --- |
 | Indeed search fallback | `SERPAPI_KEY` |
-| AI providers | `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `AI_PROVIDER`, `DEEPSEEK_BASE_URL` |
+| AI providers | `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENROUTER_MODELS`, `AI_PROVIDER`, `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` |
 | Email verification | `RESEND_API_KEY`, `APP_BASE_URL`, `EMAIL_FROM` |
 | Optional SMTP delivery | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` |
 | Development email outbox | `EMAIL_DEV_OUTBOX` |
@@ -237,7 +237,7 @@ Open `http://127.0.0.1:3000`. See [career tutor setup and maintenance](docs/care
 
 <a id="project-structure"></a>
 
-## 📂 Project Structure
+## Project Structure
 
 ```text
 job-hunter/
@@ -266,7 +266,7 @@ Authentication endpoints under `app/api/auth/` include MFA setup/enable, passwor
 
 <a id="testing-and-quality"></a>
 
-## ✅ Testing and Quality
+## Testing and Quality
 
 The repository includes Node tests and Playwright browser coverage. The commands below are the documented verification workflow.
 
@@ -289,7 +289,7 @@ npm run test:e2e
 
 <a id="roadmap"></a>
 
-## 🗺️ Roadmap
+## Roadmap
 
 - [ ] Expand the authored Career Assistant corpus toward the 4,000-entry release gate.
 - [ ] Add more first-party employer and campus placement sources.
@@ -299,7 +299,7 @@ npm run test:e2e
 
 <a id="author"></a>
 
-## 👤 Author
+## Author
 
 **Vinayak K V** · AI/ML Engineer at AMnova Technologies
 
@@ -309,7 +309,7 @@ Building production multi-agent AI systems. Open to technical discussions and co
 
 <a id="license-and-acknowledgements"></a>
 
-## 📄 License and Acknowledgements
+## License and Acknowledgements
 
 No license file is currently included. Treat this repository as all-rights-reserved until a license is added.
 

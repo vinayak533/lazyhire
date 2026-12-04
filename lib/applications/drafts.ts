@@ -10,11 +10,11 @@ import {
   type ApplicationDraft,
 } from "@/lib/ai/prompts";
 import {
-  aiJson,
-  aiProviderLabel,
+  aiJsonDetailed,
   circuit,
   hasAiProvider,
 } from "@/lib/ai/groq-client";
+import { plainText } from "@/lib/text/plain";
 import type { openDatabase } from "@/lib/db/connection";
 import { applicationDrafts } from "@/lib/db/schema";
 import type { NormalizedJob } from "@/lib/jobs/types";
@@ -29,7 +29,8 @@ import type { ReadableCvUpload } from "@/lib/cv/store";
 
 type Database = ReturnType<typeof openDatabase>["db"];
 
-export const APPLY_DRAFT_PROMPT_VERSION = `${PROMPT_VERSION}:apply-draft-v1`;
+export const APPLY_DRAFT_PROMPT_VERSION = `${PROMPT_VERSION}:apply-draft-v2`;
+const LOCAL_TEMPLATE = "Local template";
 
 export const draftStatusSchema = z.enum([
   "draft",
@@ -68,15 +69,38 @@ function contactLines(cvText: string) {
   return [email, phone].filter(Boolean).join(" | ");
 }
 
+/** Title words that describe a role's shape, not a skill the CV can evidence. */
+const GENERIC_TITLE_WORDS = new Set([
+  "developer", "engineer", "experience", "years", "year", "senior", "junior",
+  "intern", "internship", "lead", "manager", "executive", "associate", "trainee",
+  "fresher", "remote", "hybrid", "onsite", "full", "time", "part", "contract",
+  "position", "role", "opening", "hiring", "urgent", "required", "specialist",
+  "with", "and", "for", "the",
+]);
+
 function matchedTerms(cvText: string, job: NormalizedJob) {
   const cv = cvText.toLowerCase();
-  const terms = [
-    ...job.skills,
-    ...job.title.split(/\W+/).filter((term) => term.length > 3),
-  ];
-  return [...new Set(terms)]
-    .filter((term) => cv.includes(term.toLowerCase()))
-    .slice(0, 6);
+  const titleTerms = job.title
+    .split(/[^A-Za-z0-9+#.]+/)
+    .filter(
+      (term) => term.length > 2 && !GENERIC_TITLE_WORDS.has(term.toLowerCase()),
+    );
+  const seen = new Set<string>();
+  return [...job.skills, ...titleTerms]
+    .filter((term) => {
+      const key = term.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return new RegExp(
+        `(^|[^a-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`,
+      ).test(cv);
+    })
+    .slice(0, 5);
+}
+
+function humanList(items: string[]) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 export function fallbackApplicationDraft(
@@ -87,18 +111,18 @@ export function fallbackApplicationDraft(
   const contacts = contactLines(cvText);
   const matches = matchedTerms(cvText, job);
   const evidence = matches.length
-    ? `My background includes ${matches.join(", ")}, which aligns with the role requirements.`
-    : "My CV includes relevant experience for this opening, and I would welcome the chance to discuss fit in more detail.";
+    ? `My CV shows hands-on work with ${humanList(matches)}, which matches what this role asks for.`
+    : "My CV covers experience relevant to this opening, and I would welcome the chance to discuss the fit in more detail.";
   const body = [
-    `Hello ${job.company} team,`,
+    `Dear Hiring Team at ${job.company},`,
     "",
-    `I am applying for the ${job.title} position at ${job.company}. ${evidence}`,
+    `I am applying for the ${job.title} role at ${job.company}. ${evidence}`,
     "",
-    "I have attached my resume for your review. I would be glad to share more context on my work and availability.",
+    "I have attached my CV for your review and would be glad to talk through my recent work in a short call.",
     "",
     "Thank you for your time and consideration.",
     "",
-    `Regards,`,
+    `Kind regards,`,
     name,
     contacts,
   ]
@@ -184,18 +208,19 @@ export async function generateApplicationDraft({
     )
     .orderBy(desc(applicationDrafts.updatedAt))
     .get();
-  if (cached) {
+  // A template draft only means the AI was unavailable last time; try the AI
+  // again rather than pinning the user to the fallback for this job forever.
+  const canRetryAi = hasAiProvider() && cached?.providerLabel === LOCAL_TEMPLATE;
+  if (cached && !canRetryAi) {
     const parsed = parseStoredDraft(cached, true);
     if (parsed) return parsed;
   }
 
   let draft = fallbackApplicationDraft(cv.text, job);
-  let providerLabel = "Local template";
+  let providerLabel = LOCAL_TEMPLATE;
   if (hasAiProvider() && circuit.enter()) {
     try {
-      draft = normalizeToSchema(
-        applicationDraftSchema,
-        await aiJson(
+      const result = await aiJsonDetailed(
           {
             messages: [
               { role: "system", content: applyDraftPrompt },
@@ -225,13 +250,27 @@ export async function generateApplicationDraft({
           },
           fetch,
           { timeoutMs: 30_000 },
-        ),
-      );
-      providerLabel = aiProviderLabel();
+        );
+      const generated = normalizeToSchema(applicationDraftSchema, result.data);
+      draft = {
+        ...generated,
+        subject: plainText(generated.subject),
+        body: plainText(generated.body),
+      };
+      providerLabel = result.providerLabel;
       circuit.success();
     } catch {
       circuit.failure();
     }
+  }
+
+  if (cached && canRetryAi) {
+    if (providerLabel === LOCAL_TEMPLATE) {
+      // Still no AI: reuse the stored template instead of piling up copies.
+      const parsed = parseStoredDraft(cached, true);
+      if (parsed) return parsed;
+    }
+    db.delete(applicationDrafts).where(eq(applicationDrafts.id, cached.id)).run();
   }
 
   const now = new Date();

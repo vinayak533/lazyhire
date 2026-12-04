@@ -34,3 +34,56 @@ export function freshnessTier(
   if (hours <= 24 * 30) return "30d";
   return "older";
 }
+
+export interface PublishedStatus {
+  /** "warning" renders in red: the listing may be stale, closed or unverifiable. */
+  tone: "fresh" | "neutral" | "warning";
+  label: string;
+  detail: string | null;
+}
+
+const STALE_AFTER_DAYS = 30;
+
+function longDate(timestamp: number) {
+  return new Date(timestamp).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+/** What a card should say about when the job was published, and whether to warn. */
+export function publishedStatus(
+  job: Pick<NormalizedJob, "datePosted" | "datePostedIsApproximate" | "closingDate">,
+  now = Date.now(),
+): PublishedStatus {
+  const closing = job.closingDate ? Date.parse(job.closingDate) : NaN;
+  if (Number.isFinite(closing) && closing + 86_400_000 < now)
+    return {
+      tone: "warning",
+      label: `Deadline passed on ${longDate(closing)}`,
+      detail: "This listing has likely closed. Confirm with the employer before applying.",
+    };
+  if (!job.datePosted || !Number.isFinite(Date.parse(job.datePosted)))
+    return {
+      tone: "warning",
+      label: "Publish date not verified",
+      detail: "Confirm the job is still open on the original listing before applying.",
+    };
+  const timestamp = Date.parse(job.datePosted);
+  const days = Math.max(0, Math.floor((now - timestamp) / 86_400_000));
+  const when = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+  const approx = job.datePostedIsApproximate ? " (approx.)" : "";
+  if (days > STALE_AFTER_DAYS)
+    return {
+      tone: "warning",
+      label: `Published ${when}${approx}, on ${longDate(timestamp)}`,
+      detail: "Older than 30 days. This listing may already be filled or closed.",
+    };
+  return {
+    tone: days <= 3 ? "fresh" : "neutral",
+    label: `Published ${when}${approx}`,
+    detail: null,
+  };
+}
